@@ -20,9 +20,9 @@ namespace Mesen.Mapping
 		/// <summary>The page that explains playthrough mapping to players.</summary>
 		public const string InfoUrl = "https://gaialabsdev.github.io/mapping/";
 
-		/// <summary>The Supabase gmap-ingest function. Empty until the service is deployed: bundles then wait in the outbox.</summary>
+		/// <summary>The gmap-ingest Worker (services/gmap-ingest, Cloudflare). Empty until it is deployed: bundles then wait in the outbox.</summary>
 		public static string IngestUrl = Environment.GetEnvironmentVariable("GAIAMESEN_INGEST_URL") ?? "";
-		/// <summary>The Supabase project's public (anon) key, sent as the apikey header. It only allows calling the function.</summary>
+		/// <summary>Optional: a key the ingest endpoint wants, sent as the apikey and Bearer headers. The Worker needs none.</summary>
 		public static string IngestKey = Environment.GetEnvironmentVariable("GAIAMESEN_INGEST_KEY") ?? "";
 	}
 

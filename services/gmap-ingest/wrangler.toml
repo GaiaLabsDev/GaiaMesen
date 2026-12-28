@@ -1,0 +1,20 @@
+# gmap-ingest: the Cloudflare Worker that receives playthrough mapping bundles from GaiaMesen. See README.md.
+name = "gmap-ingest"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[[r2_buckets]]
+binding = "BUNDLES"
+bucket_name = "gmap-bundles"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "gmap"
+database_id = "<set after: wrangler d1 create gmap>"
+migrations_dir = "migrations"
+
+[vars]
+GMAP_PACK_INDEX_URL = "https://raw.githubusercontent.com/GaiaLabsDev/gaia-games/main/mapping/index.json"
+GMAP_PER_HOUR = "12"
+GMAP_PER_DAY = "60"
+# Secret, not here: wrangler secret put GMAP_IP_SALT
