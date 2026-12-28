@@ -261,6 +261,7 @@ namespace Mesen.Mcp
 			AddTasTools(tools);
 			AddInputTools(tools);
 			AddChipTools(tools);
+			AddAsmTools(tools);
 			return tools;
 		}
 
