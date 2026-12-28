@@ -6,6 +6,7 @@
 #include "SNES/SnesConsole.h"
 #include "SNES/Spc.h"
 #include "SNES/SnesPpu.h"
+#include "SNES/SnesDmaController.h"
 #include "SNES/MemoryMappings.h"
 #include "SNES/Input/SnesController.h"
 #include "SNES/Debugger/DummySnesCpu.h"
@@ -29,6 +30,7 @@
 #include "Debugger/Debugger.h"
 #include "Debugger/CodeDataLogger.h"
 #include "Debugger/StepBackManager.h"
+#include "Debugger/MappingLog.h"
 #include "Shared/SettingTypes.h"
 #include "Shared/BaseControlManager.h"
 #include "Shared/EmuSettings.h"
@@ -85,6 +87,7 @@ SnesDebugger::SnesDebugger(Debugger* debugger, CpuType cpuType) : IDebugger(debu
 	_assembler.reset(new SnesAssembler(_debugger->GetLabelManager()));
 
 	_dummyCpu.reset(new DummySnesCpu(_console, _cpuType));
+	_mappingLog.reset(new MappingLog());
 }
 
 SnesDebugger::~SnesDebugger()
@@ -154,6 +157,9 @@ void SnesDebugger::ProcessInstruction()
 	if(addressInfo.Address >= 0) {
 		uint8_t cpuFlags = state.PS & (ProcFlags::IndexMode8 | ProcFlags::MemoryMode8);
 		if(addressInfo.Type == MemoryType::SnesPrgRom) {
+			if(_mappingLog->IsEnabled() && !_cdl->IsCode(addressInfo.Address)) {
+				_mappingLog->AddNewByte(addressInfo.Address, false);
+			}
 			_cdl->SetCode(addressInfo.Address, SnesDisUtils::GetOpFlags(_prevOpCode, pc, _prevProgramCounter) | cpuFlags);
 		}
 		if(_traceLogger->IsEnabled() || _debuggerEnabled) {
@@ -162,6 +168,21 @@ void SnesDebugger::ProcessInstruction()
 	}
 
 	ProcessCallStackUpdates(addressInfo, pc, state.PS, state.SP);
+
+	if(_mappingLog->IsEnabled()) {
+		switch(_prevOpCode) {
+			case 0x6C: //JMP (abs)
+			case 0x7C: //JMP (abs,X)
+			case 0xDC: //JML [abs]
+			case 0xFC: //JSR (abs,X)
+				LogIndirectJump(pc, state);
+				break;
+		}
+		if((opCode == 0x00 || opCode == 0x42 || opCode == 0xDB) && addressInfo.Type == MemoryType::SnesPrgRom && addressInfo.Address >= 0) {
+			//BRK, WDM, STP: rare in real code, common when the CPU runs into data
+			_mappingLog->AddSuspect(opCode, addressInfo.Address, pc);
+		}
+	}
 
 	if(_step->BreakAddress == (int32_t)pc && _step->BreakStackPointer == state.SP && (SnesDisUtils::IsReturnInstruction(_prevOpCode) || _prevOpCode == 0x44 || _prevOpCode == 0x54)) {
 		//RTS/RTL/RTI found, if we're on the expected return address, break immediately (for step over/step out)
@@ -242,6 +263,9 @@ void SnesDebugger::ProcessRead(uint32_t addr, uint8_t value, MemoryOperationType
 		}
 	} else if(type == MemoryOperationType::ExecOperand) {
 		if(addressInfo.Type == MemoryType::SnesPrgRom && addressInfo.Address >= 0) {
+			if(_mappingLog->IsEnabled() && !_cdl->IsCode(addressInfo.Address)) {
+				_mappingLog->AddNewByte(addressInfo.Address, false);
+			}
 			_cdl->SetCode(addressInfo.Address, (state.PS & (SnesCdlFlags::IndexMode8 | SnesCdlFlags::MemoryMode8)));
 		}
 		if(_traceLogger->IsEnabled()) {
@@ -253,6 +277,9 @@ void SnesDebugger::ProcessRead(uint32_t addr, uint8_t value, MemoryOperationType
 		_debugger->ProcessBreakConditions(_cpuType, *_step.get(), _breakpointManager.get(), operation, addressInfo);
 	} else {
 		if(addressInfo.Type == MemoryType::SnesPrgRom && addressInfo.Address >= 0) {
+			if(_mappingLog->IsEnabled() && !_cdl->IsData(addressInfo.Address)) {
+				_mappingLog->AddNewByte(addressInfo.Address, true);
+			}
 			_cdl->SetData(addressInfo.Address);
 		}
 		if(_traceLogger->IsEnabled()) {
@@ -289,6 +316,9 @@ void SnesDebugger::ProcessWrite(uint32_t addr, uint8_t value, MemoryOperationTyp
 
 	if(IsRegister(addr)) {
 		_eventManager->AddEvent(DebugEventType::Register, operation);
+		if(value != 0 && _mappingLog->IsEnabled() && type != MemoryOperationType::DmaWrite && ((addr & 0xFFFF) == 0x420B || (addr & 0xFFFF) == 0x420C)) {
+			LogDmaStart(value, (addr & 0xFFFF) == 0x420C);
+		}
 	}
 
 	if(_traceLogger->IsEnabled()) {
@@ -301,6 +331,67 @@ void SnesDebugger::ProcessWrite(uint32_t addr, uint8_t value, MemoryOperationTyp
 		_step->ProcessCpuCycle();
 	}
 	_debugger->ProcessBreakConditions(_cpuType, *_step.get(), _breakpointManager.get(), operation, addressInfo);
+}
+
+void SnesDebugger::LogIndirectJump(uint32_t targetPc, SnesCpuState& state)
+{
+	uint32_t sitePc = _prevProgramCounter;
+	uint32_t siteBank = sitePc & 0xFF0000;
+	uint16_t operand = _memoryMappings->Peek(siteBank | ((sitePc + 1) & 0xFFFF)) | (_memoryMappings->Peek(siteBank | ((sitePc + 2) & 0xFFFF)) << 8);
+	uint32_t tablePc;
+	if(_prevOpCode == 0x7C || _prevOpCode == 0xFC) {
+		//(abs,X): the pointer is in the program bank
+		tablePc = siteBank | ((operand + state.X) & 0xFFFF);
+	} else {
+		//(abs) and [abs]: the pointer is in bank 0
+		tablePc = operand;
+	}
+	AddressInfo site = _memoryMappings->GetAbsoluteAddress(sitePc);
+	AddressInfo table = _memoryMappings->GetAbsoluteAddress(tablePc);
+	AddressInfo target = _memoryMappings->GetAbsoluteAddress(targetPc);
+	auto romOffset = [](AddressInfo& info) { return info.Type == MemoryType::SnesPrgRom ? info.Address : -1; };
+	uint8_t flags = state.PS & (ProcFlags::IndexMode8 | ProcFlags::MemoryMode8);
+	_mappingLog->AddIndirectJump(_prevOpCode, romOffset(site), sitePc, romOffset(table), tablePc, romOffset(target), targetPc, flags);
+}
+
+void SnesDebugger::LogDmaStart(uint8_t channels, bool hdma)
+{
+	SnesDmaControllerState& dma = _console->GetDmaController()->GetState();
+	SnesPpuState& ppu = _ppu->GetStateRef();
+	uint32_t frame = _ppu->GetFrameCount();
+	for(int i = 0; i < 8; i++) {
+		if(!(channels & (1 << i))) {
+			continue;
+		}
+		DmaChannelConfig& ch = dma.Channel[i];
+		MappingDmaEvent evt = {};
+		evt.Frame = frame;
+		evt.Channel = (uint8_t)i;
+		evt.Port = ch.DestAddress;
+		evt.TransferMode = ch.TransferMode;
+		evt.VramAddress = ppu.VramAddress;
+		evt.CgramAddress = ppu.CgramAddress;
+		uint8_t flags = 0;
+		if(ch.InvertDirection) {
+			flags |= (uint8_t)MappingDmaFlags::ToCpu;
+		}
+		if(ch.FixedTransfer) {
+			flags |= (uint8_t)MappingDmaFlags::Fixed;
+		}
+		if(hdma) {
+			flags |= (uint8_t)MappingDmaFlags::Hdma;
+			if(ch.HdmaIndirectAddressing) {
+				flags |= (uint8_t)MappingDmaFlags::HdmaIndirect;
+			}
+		}
+		evt.Flags = flags;
+		evt.SourceCpu = (ch.SrcBank << 16) | ch.SrcAddress;
+		evt.Size = hdma ? 0 : (ch.TransferSize == 0 ? 0x10000 : ch.TransferSize);
+		AddressInfo src = _memoryMappings->GetAbsoluteAddress(evt.SourceCpu);
+		evt.SourceOffset = src.Type == MemoryType::SnesPrgRom ? src.Address : -1;
+		evt.SourceWram = src.Type == MemoryType::SnesWorkRam ? src.Address : -1;
+		_mappingLog->AddDma(evt);
+	}
 }
 
 void SnesDebugger::ProcessIdleCycle()
@@ -537,6 +628,11 @@ IAssembler* SnesDebugger::GetAssembler()
 BaseEventManager* SnesDebugger::GetEventManager()
 {
 	return _eventManager.get();
+}
+
+MappingLog* SnesDebugger::GetMappingLog()
+{
+	return _mappingLog.get();
 }
 
 PpuTools* SnesDebugger::GetPpuTools()
