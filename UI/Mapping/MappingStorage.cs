@@ -43,7 +43,7 @@ namespace Mesen.Mapping
 			return null;
 		}
 
-		/// <summary>Finds the pack for a ROM: a gaia-games checkout first, then the cached download. Null when the game is not known.</summary>
+		/// <summary>Finds the pack for a ROM: a gaia-games checkout first, then the cached download. Null when the game is not known (it is then recorded without a pack).</summary>
 		public static (MappingPack Pack, MappingRomInfo Rom, string? GaiaRoot)? FindPack(MappingRomInfo rom)
 		{
 			string[] hashes = new[] { rom.Sha1, rom.FileSha1 };
@@ -126,8 +126,14 @@ namespace Mesen.Mapping
 		/// <summary>Writes a finished bundle: into the gaia-games checkout (local/&lt;game&gt;/sessions) when the game came from there, else into the Mesen folder.</summary>
 		public static string SaveBundle(MappingBundle bundle, string? gaiaRoot)
 		{
-			string game = bundle.Manifest["game"]?.GetValue<string>() ?? "unknown";
+			string game = bundle.Manifest["game"]?.GetValue<string>() ?? "";
 			string region = bundle.Manifest["region"]?.GetValue<string>() ?? "";
+			if(string.IsNullOrEmpty(game)) {
+				//A game gaia-games does not know yet: by the ROM's SHA-1
+				game = "unknown";
+				region = (bundle.Manifest["rom"]?["sha1"]?.GetValue<string>() ?? "rom").Substring(0, 8);
+				gaiaRoot = null;
+			}
 			string folder = gaiaRoot != null
 				? Path.Combine(gaiaRoot, "local", game, "sessions")
 				: Path.Combine(HomeFolder, "Sessions", game);

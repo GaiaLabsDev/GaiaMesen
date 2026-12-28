@@ -1,8 +1,9 @@
 // gmap-ingest: receives the playthrough mapping bundles (.gmap) that GaiaMesen sends after a play session.
 //   POST, Content-Type application/zip, the bundle as the body.
-//   201 stored · 409 this session was already received · 400/413/415/422 refused for good · 429 later
-// A bundle is stored only when it is one (bundle.ts), when its ROM has a mapping pack in gaia-games
-// (mapping/index.json) and when its sender (by a salted hash of the address) has not sent too many lately.
+//   201 stored · 409 this session was already received · 400/413/415 refused for good · 429 later
+// A bundle is stored when it is one (bundle.ts) and its sender (by a salted hash of the address) has not sent too many
+// lately. A ROM that gaia-games maps (mapping/index.json) goes under <game>/<region>/; any other ROM under
+// unknown/<sha1>/, so the games players play most show up before anyone maps them.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { check, MAX_BUNDLE, Refused } from "./bundle.ts";
 
@@ -50,12 +51,16 @@ Deno.serve(async (request) => {
 
         const data = new Uint8Array(await request.arrayBuffer());
         const manifest = await check(data);
-        const pack = (await packIndex())[manifest.rom.sha1];
-        if (!pack) return reply(422, { error: "no mapping pack for this ROM" });
-
-        const path = `${pack.game}/${pack.region}/${manifest.session}.gmap`;
+        let pack: { game: string; region: string } | undefined;
+        try {
+            pack = (await packIndex())[manifest.rom.sha1];
+        } catch (e) {
+            console.error(e);   // the index is only for the folder: store the bundle anyway
+        }
+        const game = pack?.game ?? "unknown", region = pack?.region ?? manifest.rom.sha1;
+        const path = `${game}/${region}/${manifest.session}.gmap`;
         const { error: insertError } = await db.from("gmap_submissions").insert({
-            session: manifest.session, game: pack.game, region: pack.region, rom_sha1: manifest.rom.sha1,
+            session: manifest.session, game, region, rom_sha1: manifest.rom.sha1,
             pack_version: manifest.pack?.version ?? null, recorder: manifest.recorder ?? null,
             emulator_version: manifest.emulator?.version ?? null, frames: manifest.frames ?? null,
             segments: manifest.counts?.segments ?? null, tainted_segments: manifest.counts?.taintedSegments ?? null,

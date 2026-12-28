@@ -32,12 +32,17 @@ namespace Mesen.Mcp
 				"the routines that ran with call counts, the WRAM it read and wrote, and the pack's watched RAM. The bundle also has pack events, DMA/HDMA classes, " +
 				"indirect jumps with their pointer tables, and BRK/STP/WDM hits. Offsets and counts only: never ROM bytes. " +
 				"action: start | stop | status. stop writes the bundle to path, else <gaia-games>/local/<game>/sessions/, else the results folder. " +
+				"Without a pack the session is cut every intervalFrames, and the manifest lists variableCandidates: work RAM bytes that changed rarely and " +
+				"mostly around loads (new code or large DMA), the likely scene or mode variables for a new pack. " +
 				"Memory written through MCP tools marks the segment (taint memoryWrite).",
 				ObjectSchema(
 					("action", StringSchema("start, stop or status"), true),
 					("root", StringSchema("gaia-games folder, to find the game's pack (default: as load_gaia_db)"), false),
 					("pack", StringSchema("A mapping.json to use instead of the game's own (for writing a pack)"), false),
-					("path", StringSchema("stop: where to write the .gmap"), false)
+					("path", StringSchema("stop: where to write the .gmap"), false),
+					("intervalFrames", IntegerSchema("start: without segment variables, cut a segment every this many frames (default 18000, 5 minutes)"), false),
+					("loadNewCode", IntegerSchema("start: new code bytes within 2 frames that count as a load, for variableCandidates (default 64)"), false),
+					("loadDmaBytes", IntegerSchema("start: DMA bytes within 2 frames that count as a load (default 8192)"), false)
 				), ToolMappingSession);
 
 			AddTool(tools, "load_mapping_bundle",
@@ -142,7 +147,11 @@ namespace Mesen.Mcp
 						pack = MappingPack.Parse(File.ReadAllText(packPath), rom.Game, rom.Region, "file");
 					}
 
-					MappingRecorder recorder = new MappingRecorder(pack, rom, "mcp");
+					MappingRecorder recorder = new MappingRecorder(pack, rom, "mcp") {
+						IntervalFrames = Math.Clamp(GetOptionalInt(args, "intervalFrames") ?? 18000, 60, 1 << 24),
+						LoadNewCode = Math.Max(1, GetOptionalInt(args, "loadNewCode") ?? 64),
+						LoadDmaBytes = Math.Max(1, GetOptionalInt(args, "loadDmaBytes") ?? 8192)
+					};
 					recorder.Start();
 					_mappingRecorder = recorder;
 					_mappingGaiaRoot = rom.Game.Length > 0 ? root : null;

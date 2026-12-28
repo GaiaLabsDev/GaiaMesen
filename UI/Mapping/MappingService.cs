@@ -14,10 +14,11 @@ using System.Threading.Tasks;
 namespace Mesen.Mapping
 {
 	/// <summary>
-	/// Playthrough mapping in the desktop app: when a game that gaia-games knows is loaded, a MappingRecorder runs in the
-	/// background; when the game is unloaded its bundle is saved and queued for the ingest service. On by default; the
-	/// player is told once and can turn it off (Options > Preferences). Nothing is recorded for games gaia-games does not
-	/// know, for patched ROMs (their hash differs) or while netplay or a movie is playing.
+	/// Playthrough mapping in the desktop app: when a SNES game is loaded, a MappingRecorder runs in the background; when
+	/// the game is unloaded its bundle is saved and queued for the ingest service. A game with a mapping pack in gaia-games
+	/// is cut into segments by its pack; any other game (not mapped yet, or a patched ROM) is recorded without one. On by
+	/// default; the player is told once and can turn it off (Options > Preferences). Nothing is recorded while netplay or
+	/// a movie is playing.
 	/// </summary>
 	public static class MappingService
 	{
@@ -120,9 +121,10 @@ namespace Mesen.Mapping
 
 			var found = MappingStorage.FindPack(rom);
 			if(found == null) {
-				//Not a game we know (yet): fetch the pack index for next time
-				RefreshPacksInBackground(rom);
-				return;
+				//Not a game gaia-games knows (yet): record it without a pack (segments at state loads, resets and every few
+				//minutes, plus scene variable candidates), and fetch the pack index for next time
+				RefreshPacksInBackground();
+				found = (MappingPack.Empty("", "", "none"), rom, null);
 			}
 			UpdateCheats();
 			MappingRecorder recorder = new MappingRecorder(found.Value.Pack, found.Value.Rom, "desktop") {
@@ -135,12 +137,12 @@ namespace Mesen.Mapping
 				_gaiaRoot = found.Value.GaiaRoot;
 			}
 			if(found.Value.Pack.Source == "download") {
-				RefreshPacksInBackground(null);
+				RefreshPacksInBackground();
 			}
 			ShowNoticeOnce();
 		}
 
-		private static void RefreshPacksInBackground(MappingRomInfo? waitingRom)
+		private static void RefreshPacksInBackground()
 		{
 			if(!ConfigManager.Config.Preferences.PlaythroughMappingDownloadPacks || _refreshing) {
 				return;
@@ -149,13 +151,6 @@ namespace Mesen.Mapping
 			Task.Run(async () => {
 				try {
 					await MappingStorage.RefreshPacks().ConfigureAwait(false);
-					if(waitingRom != null && _recorder == null && MappingStorage.FindPack(waitingRom) != null) {
-						//The game is known now: start mapping from here (the first seconds are not in this session)
-						MappingRomInfo? current = MappingRomInfo.FromLoadedRom(waitingRom.FileSha1);
-						if(current?.Sha1 == waitingRom.Sha1) {
-							StartSession();
-						}
-					}
 				} catch(Exception) {
 				} finally {
 					_refreshing = false;

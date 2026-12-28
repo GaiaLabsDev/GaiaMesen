@@ -49,7 +49,8 @@ namespace Mesen.Mapping
 	///
 	/// The session starts from an empty code/data log (the log from before is kept aside and merged back at the end), so the
 	/// bundle's log holds only what this session ran. The run is cut into segments when a segment variable of the game's
-	/// pack changes, when a save state is loaded and on reset. At each cut the segment gets the code and data first seen in
+	/// pack changes, when a save state is loaded and on reset; a game without a pack is cut every IntervalFrames instead, and
+	/// MappingVariableFinder looks for the work RAM bytes that could serve as its pack's segment variables. At each cut the segment gets the code and data first seen in
 	/// it, the routines (sub entry points) that ran with how often, the work RAM it read and wrote, and the watched RAM.
 	/// Events of the pack (a value went down, a flag was set) note the moment and the code first seen since the last note.
 	/// The core's mapping log adds indirect jumps with their pointer tables, DMA and HDMA setups, and BRK/STP/WDM hits.
@@ -62,6 +63,13 @@ namespace Mesen.Mapping
 		public const int MaxSegments = 4000;
 		public const int MaxEventsPerSegment = 200;
 		public const int MaxWramRanges = 4000;
+		/// <summary>Without segment variables (no pack), a segment is cut every this many frames (default 5 minutes).</summary>
+		public int IntervalFrames { get; init; } = 18000;
+		/// <summary>Work RAM is compared for scene variable candidates every this many frames.</summary>
+		public const int VariableSampleFrames = 2;
+		/// <summary>New code bytes, or DMA bytes (not HDMA), within one sample that count as a load (defaults 64 and 8 KB).</summary>
+		public int LoadNewCode { get; init; } = 64;
+		public int LoadDmaBytes { get; init; } = 8192;
 
 		private readonly object _lock = new object();
 		private readonly MappingPack _pack;
@@ -92,6 +100,9 @@ namespace Mesen.Mapping
 		private bool _running;
 		private bool _stopped;
 		private long _frame;
+		private readonly MappingVariableFinder _variables = new MappingVariableFinder();
+		private int _sampleNewCode;
+		private long _sampleDmaBytes;
 		private long _segmentStartFrame;
 		private int _segmentIndex;
 		private string _segmentCause = "start";
@@ -184,6 +195,11 @@ namespace Mesen.Mapping
 				}
 
 				MappingDmaEvent[] dma = DebugApi.TakeMappingDmaEvents(out uint dropped);
+				foreach(MappingDmaEvent d in dma) {
+					if(!d.Flags.HasFlag(MappingDmaFlags.Hdma)) {
+						_sampleDmaBytes += d.Size;
+					}
+				}
 				if(dma.Length > 0 || dropped > 0) {
 					_dma.Add(dma, _segmentIndex, dropped);
 					if(dma.Length > 0) {
@@ -225,6 +241,16 @@ namespace Mesen.Mapping
 				}
 
 				CheckEvents();
+
+				if(_frame % VariableSampleFrames == 0) {
+					bool load = _sampleNewCode >= LoadNewCode || _sampleDmaBytes >= LoadDmaBytes;
+					_variables.Observe(_frame, DebugApi.GetMemoryState(_wram), load);
+					_sampleNewCode = 0;
+					_sampleDmaBytes = 0;
+				}
+				if(_pack.Segments.Count == 0 && _frame - _segmentStartFrame >= IntervalFrames) {
+					Cut("interval", _segmentValues);
+				}
 			}
 		}
 
@@ -240,6 +266,7 @@ namespace Mesen.Mapping
 					} else {
 						code.Add((int)v);
 						_eventCode.Add((int)v);
+						_sampleNewCode++;
 					}
 				}
 				if(count < _newBytes.Length) {
@@ -600,6 +627,9 @@ namespace Mesen.Mapping
 					["region"] = _rom.Region,
 					["pack"] = new JsonObject() { ["version"] = _pack.Version, ["source"] = _pack.Source },
 					["flags"] = flags,
+					//Work RAM bytes that changed rarely and mostly around loads: candidates for the pack's segment variables
+					["variableCandidates"] = _variables.ToJson(),
+					["loads"] = _variables.Loads,
 					["counts"] = new JsonObject() {
 						["segments"] = _segments.Count,
 						["taintedSegments"] = taintedSegments,

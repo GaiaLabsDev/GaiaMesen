@@ -31,3 +31,16 @@ create index if not exists gmap_submissions_game_status on public.gmap_submissio
 -- RLS on and no policies: the anon and authenticated roles see and write nothing
 alter table public.gmap_submissions enable row level security;
 revoke all on public.gmap_submissions from anon, authenticated;
+
+-- Which ROMs players record most, mapped or not: the start of a new mapping project
+create or replace view public.gmap_popularity with (security_invoker = true) as
+select rom_sha1, game, region,
+       count(*) as sessions,
+       count(distinct ip_hash) as players,
+       sum(frames) / 3600 as minutes,
+       max(received_at) as last_received
+from public.gmap_submissions
+where status <> 'rejected'
+group by rom_sha1, game, region;
+
+revoke all on public.gmap_popularity from anon, authenticated;

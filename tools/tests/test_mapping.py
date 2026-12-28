@@ -155,3 +155,23 @@ def test_a_bundle_with_extra_files_is_refused(mapping_game, tmp_path):
     with pytest.raises(McpError) as e:
         mapping_game.call("load_mapping_bundle", path=str(bad))
     assert "not a bundle file" in str(e.value)
+
+
+def test_a_game_without_a_pack_is_cut_by_time_and_gets_scene_candidates(mapping_game):
+    """No pack: segments every intervalFrames, and the scene byte ($0020, changed every 64 frames, each change running a
+    routine for the first time) is the best scene variable candidate, while new routines still run. The per-frame counters ($0030+) are not candidates."""
+    m = mapping_game
+    # the routines are 3 bytes each, so here the first run of one is a load
+    started = m.call("mapping_session", action="start", intervalFrames=100, loadNewCode=1)
+    assert started["started"] and started["pack"]["segments"] == [], started
+    m.call("advance_frame", frames=300)
+    out = m.call("mapping_session", action="stop", path=str(m.tmp / "nopack.gmap"))
+    with zipfile.ZipFile(out["path"]) as z:
+        manifest = json.loads(z.read("manifest.json"))
+        segments = json.loads(z.read("segments.json"))
+    causes = [s["cause"] for s in segments]
+    assert causes[0] == "start" and causes.count("interval") >= 2, causes
+    candidates = manifest["variableCandidates"]
+    assert candidates and candidates[0]["ram"] == T.MAP_SCENE, candidates
+    assert all(not T.MAP_COUNTERS <= c["ram"] < T.MAP_COUNTERS + 4 for c in candidates), candidates
+    assert manifest["loads"] >= 1, manifest
