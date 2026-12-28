@@ -387,6 +387,7 @@ namespace Mesen.Mcp
 				throw new InvalidOperationException("write range exceeds memory bounds.");
 			}
 			DebugApi.SetMemoryValues(memType, (uint)address, data, data.Length);
+			MappingNoteMemoryWrite();
 			byte[] verify = DebugApi.GetMemoryValues(memType, (uint)address, (uint)(address + data.Length - 1));
 			long combined = 0;
 			for(int i = 0; i < Math.Min(data.Length, 4); i++) {
@@ -435,6 +436,7 @@ namespace Mesen.Mcp
 				throw new McpToolException("out_of_range", $"address 0x{address:X} + 1 is outside {CamelName(memType)} (size 0x{size:X}).");
 			}
 			DebugApi.SetMemoryValues(memType, (uint)address, data, data.Length);
+			MappingNoteMemoryWrite();
 			byte[] verify = DebugApi.GetMemoryValues(memType, (uint)address, (uint)(address + 1));
 			int actual = verify[0] | (verify[1] << 8);
 			return Json(new JsonObject() {
@@ -733,6 +735,7 @@ namespace Mesen.Mcp
 
 		private void Listener_OnNotification(NotificationEventArgs e)
 		{
+			MappingOnNotification(e);
 			switch(e.NotificationType) {
 				case ConsoleNotificationType.CodeBreak:
 					BreakEvent br = System.Runtime.InteropServices.Marshal.PtrToStructure<BreakEvent>(e.Parameter);

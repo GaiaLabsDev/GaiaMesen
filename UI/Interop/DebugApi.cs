@@ -533,6 +533,46 @@ namespace Mesen.Interop
 		[DllImport(DllPath)] public static extern void MarkBytesAs(MemoryType memType, UInt32 start, UInt32 end, CdlFlags type);
 		[DllImport(DllPath)] public static extern CdlStatistics GetCdlStatistics(MemoryType memType);
 
+		//Playthrough mapping log (see Core/Debugger/MappingLog.h)
+		[DllImport(DllPath)][return: MarshalAs(UnmanagedType.I1)] public static extern bool SetMappingLogEnabled([MarshalAs(UnmanagedType.I1)] bool enabled);
+		[DllImport(DllPath)][return: MarshalAs(UnmanagedType.I1)] public static extern bool IsMappingLogEnabled();
+		[DllImport(DllPath)] public static extern void ClearMappingLog();
+		[DllImport(DllPath, EntryPoint = "GetMappingIndirectJumps")] private static extern UInt32 GetMappingIndirectJumpsWrapper([In, Out] MappingIndirectJump[] output, UInt32 maxCount);
+		[DllImport(DllPath, EntryPoint = "GetMappingSuspects")] private static extern UInt32 GetMappingSuspectsWrapper([In, Out] MappingSuspect[] output, UInt32 maxCount);
+		[DllImport(DllPath, EntryPoint = "TakeMappingNewBytes")] private static extern UInt32 TakeMappingNewBytesWrapper([In, Out] UInt32[] output, UInt32 maxCount, out UInt32 dropped);
+
+		/// <summary>ROM offsets that got their first code flag (or data flag: bit 31 set) since the last call. Fills buffer, returns the count.</summary>
+		public static int TakeMappingNewBytes(UInt32[] buffer, out UInt32 dropped)
+		{
+			return (int)DebugApi.TakeMappingNewBytesWrapper(buffer, (UInt32)buffer.Length, out dropped);
+		}
+
+		[DllImport(DllPath, EntryPoint = "TakeMappingDmaEvents")] private static extern UInt32 TakeMappingDmaEventsWrapper([In, Out] MappingDmaEvent[] output, UInt32 maxCount, out UInt32 dropped);
+
+		public static MappingIndirectJump[] GetMappingIndirectJumps()
+		{
+			MappingIndirectJump[] buffer = new MappingIndirectJump[32768];
+			UInt32 count = DebugApi.GetMappingIndirectJumpsWrapper(buffer, (UInt32)buffer.Length);
+			Array.Resize(ref buffer, (int)count);
+			return buffer;
+		}
+
+		public static MappingSuspect[] GetMappingSuspects()
+		{
+			MappingSuspect[] buffer = new MappingSuspect[4096];
+			UInt32 count = DebugApi.GetMappingSuspectsWrapper(buffer, (UInt32)buffer.Length);
+			Array.Resize(ref buffer, (int)count);
+			return buffer;
+		}
+
+		public static MappingDmaEvent[] TakeMappingDmaEvents(out UInt32 dropped)
+		{
+			MappingDmaEvent[] buffer = new MappingDmaEvent[8192];
+			UInt32 count = DebugApi.TakeMappingDmaEventsWrapper(buffer, (UInt32)buffer.Length, out dropped);
+			Array.Resize(ref buffer, (int)count);
+			return buffer;
+		}
+
 		[DllImport(DllPath)] private static extern UInt32 GetCdlFunctions(MemoryType memType, IntPtr functions, UInt32 maxSize);
 		public unsafe static UInt32[] GetCdlFunctions(MemoryType memType)
 		{
@@ -1826,5 +1866,57 @@ namespace Mesen.Interop
 		[MarshalAs(UnmanagedType.I1)] public bool Right;
 		[MarshalAs(UnmanagedType.I1)] public bool Select;
 		[MarshalAs(UnmanagedType.I1)] public bool Start;
+	}
+
+	public struct MappingIndirectJump
+	{
+		public Int32 SiteOffset;
+		public UInt32 SiteCpu;
+		public Int32 TableOffset;
+		public UInt32 TableCpu;
+		public Int32 TargetOffset;
+		public UInt32 TargetCpu;
+		public UInt32 Count;
+		public byte OpCode;
+		public byte TargetFlags;
+		public byte Reserved1;
+		public byte Reserved2;
+	}
+
+	[Flags]
+	public enum MappingDmaFlags : byte
+	{
+		None = 0,
+		ToCpu = 1,
+		Fixed = 2,
+		Hdma = 4,
+		HdmaIndirect = 8,
+	}
+
+	public struct MappingDmaEvent
+	{
+		public UInt32 Frame;
+		public Int32 SourceOffset;
+		public Int32 SourceWram;
+		public UInt32 SourceCpu;
+		public UInt32 Size;
+		public UInt16 VramAddress;
+		public byte Channel;
+		public byte Port;
+		public byte TransferMode;
+		public MappingDmaFlags Flags;
+		public byte CgramAddress;
+		public byte Reserved;
+	}
+
+	public struct MappingSuspect
+	{
+		public Int32 Offset;
+		public UInt32 Cpu;
+		public UInt32 Count;
+		public byte OpCode;
+		public byte Reserved1;
+		public byte Reserved2;
+		public byte Reserved3;
 	}
 }

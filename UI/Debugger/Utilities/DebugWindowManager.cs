@@ -90,7 +90,10 @@ namespace Mesen.Debugger.Utilities
 					_windowNotifLock.ExitWriteLock();
 				}
 				DebugWorkspaceManager.Save(true);
-				DebugApi.ReleaseDebugger();
+				if(!Mapping.MappingService.KeepsDebuggerAlive) {
+					//A playthrough mapping session keeps the debugger (and its code/data log) running
+					DebugApi.ReleaseDebugger();
+				}
 			}
 		}
 

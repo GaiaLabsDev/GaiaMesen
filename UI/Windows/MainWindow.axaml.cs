@@ -288,6 +288,8 @@ namespace Mesen.Windows
 					cmdLine.LoadFiles();
 					cmdLine.OnAfterInit(this);
 
+					Mapping.MappingService.UploadPending();
+
 					if(ConfigManager.Config.Preferences.AutomaticallyCheckForUpdates) {
 						_model.MainMenu.CheckForUpdate(this, true);
 					}
@@ -313,6 +315,7 @@ namespace Mesen.Windows
 		private void OnNotification(NotificationEventArgs e)
 		{
 			DebugWindowManager.ProcessNotification(e);
+			Mapping.MappingService.ProcessNotification(e);
 
 			switch(e.NotificationType) {
 				case ConsoleNotificationType.GameLoaded:

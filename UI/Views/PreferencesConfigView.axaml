@@ -208,6 +208,16 @@
 							<TextBlock Text="{l:Translate lblRewindMinutes}" />
 						</StackPanel>
 					</c:OptionSection>
+
+					<c:OptionSection Header="{l:Translate lblPlaythroughMapping}">
+						<CheckBox Content="{l:Translate chkPlaythroughMapping}" IsChecked="{Binding Config.PlaythroughMapping}" />
+						<CheckBox Content="{l:Translate chkPlaythroughMappingUpload}" IsChecked="{Binding Config.PlaythroughMappingUpload}" IsEnabled="{Binding Config.PlaythroughMapping}" Margin="15 0 0 0" />
+						<CheckBox Content="{l:Translate chkPlaythroughMappingDownloadPacks}" IsChecked="{Binding Config.PlaythroughMappingDownloadPacks}" IsEnabled="{Binding Config.PlaythroughMapping}" Margin="15 0 0 0" />
+						<StackPanel Orientation="Horizontal" Margin="15 0 0 0">
+							<TextBlock Text="{l:Translate lblGaiaGamesFolder}" />
+							<TextBox Text="{Binding Config.GaiaGamesFolder}" MinWidth="250" Margin="5 0 0 0" />
+						</StackPanel>
+					</c:OptionSection>
 				</StackPanel>
 			</ScrollViewer>
 		</TabItem>

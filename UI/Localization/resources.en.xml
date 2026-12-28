@@ -804,6 +804,11 @@
 			<Control ID="chkDisableOsd">Hide on-screen messages</Control>
 
 			<Control ID="chkAlwaysOnTop">Always display on top of other windows</Control>
+			<Control ID="lblPlaythroughMapping">Playthrough mapping (GaiaLabs)</Control>
+			<Control ID="chkPlaythroughMapping">Help map games while I play: record which parts of a game run (no game data, no personal data)</Control>
+			<Control ID="chkPlaythroughMappingUpload">Send the recordings to GaiaLabs automatically</Control>
+			<Control ID="chkPlaythroughMappingDownloadPacks">Download mapping packs for known games before play</Control>
+			<Control ID="lblGaiaGamesFolder">gaia-games folder (optional, for map authors):</Control>
 			<Control ID="chkShowFps">Show FPS</Control>
 			<Control ID="lblHudDisplaySize">HUD display size:</Control>
 			<Control ID="chkShowDebugInformation">Show debug information</Control>
@@ -1871,6 +1876,7 @@ E
 		<Message ID="UnexpectedError">An unexpected error has occurred.&#xA;&#xA;Error details:&#xA;{0}</Message>
 		<Message ID="UpdateDownloadFailed">Download failed - the file appears to be corrupted. Please visit the Mesen website to download the latest version manually.</Message>
 
+		<Message ID="PlaythroughMappingNotice">GaiaMesen helps map this game while you play. It records which parts of the game run, as offsets and counts only (no game data, no screenshots, nothing personal), and sends them to GaiaLabs.&#xA;&#xA;Learn more: {0}&#xA;&#xA;Keep playthrough mapping on? You can change this later in Options > Preferences > Advanced.</Message>
 		<Message ID="ConfirmReset">Are you sure you want to reset?</Message>
 		<Message ID="ConfirmPowerCycle">Are you sure you want to power cycle?</Message>
 		<Message ID="ConfirmReloadRom">Are you sure you want to reload the ROM from the disk?</Message>

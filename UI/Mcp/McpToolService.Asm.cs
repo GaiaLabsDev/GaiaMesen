@@ -105,6 +105,7 @@ namespace Mesen.Mcp
 
 			AddGaiaTools(tools);
 			AddAddressingTools(tools);
+			AddMappingTools(tools);
 		}
 
 		// ---------------------------------------------------------------------------------------------
@@ -919,6 +920,7 @@ namespace Mesen.Mcp
 				MemoryType memType = cpu.ToMemoryType();
 				byte[] original = DebugApi.GetMemoryValues(memType, (uint)start, (uint)(start + toWrite.Count - 1));
 				DebugApi.SetMemoryValues(memType, (uint)start, toWrite.ToArray(), toWrite.Count);
+				MappingNoteMemoryWrite();
 				byte[] after = DebugApi.GetMemoryValues(memType, (uint)start, (uint)(start + toWrite.Count - 1));
 				AddressInfo abs = DebugApi.GetAbsoluteAddress(new AddressInfo() { Address = start, Type = memType });
 				result["written"] = true;
