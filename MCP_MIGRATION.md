@@ -27,6 +27,10 @@ Ported from the (then uncommitted) TAS work of mesen2-mcp: an editable per-frame
 
 New in GaiaMesen (not in mesen2-mcp): chip CPUs (DSP-1..4/ST010/ST011, SA-1, Super FX, Cx4, ST018) work in `get_emulator_state`, `set_cpu_state`, `step_instruction` and `set_breakpoints` through `cpuType`; `load_rom` fails with `missing_firmware` instead of running a DSP game without its chip; `list_firmware`, `install_firmware` (instance folder only) and `get_coprocessor_info` are new. See [MCP_README.md](MCP_README.md#expansion-chips) and the 0.8.0 block of [MCP_TOOLS_CONTRACT.md](MCP_TOOLS_CONTRACT.md).
 
+## Disassembly, assembly and the GaiaLabs map (0.9.0)
+
+New in GaiaMesen: `disassemble`, `trace_code` and `assemble` read and write code that has not run, with a chosen M/X and an asm output in the GaiaLabs style; `load_gaia_db`, `get_gaia_asm` and `get_run_facts` link a gaia-games map (names, the extracted asm, overrides checked against the code/data log). `get_disassembly` is unchanged. See [MCP_README.md](MCP_README.md#disassembly-assembly-and-the-gaialabs-map) and the 0.9.0 block of [MCP_TOOLS_CONTRACT.md](MCP_TOOLS_CONTRACT.md).
+
 ## Start MCP Server Mode
 
 Preferred (stable stdio host):

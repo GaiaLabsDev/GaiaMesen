@@ -6,7 +6,7 @@
 > servers on the same machine side by side (see [Running several hosts](#running-several-hosts-per-agent-isolation)).
 > Releases: `GaiaMesen-MCP-<version>-<rid>.zip` on the [GaiaMesen releases page](https://github.com/GaiaLabsDev/GaiaMesen/releases) (each zip holds a `gaiamesen-mcp` folder). The examples below use `gaiamesen-mcp` as the server and folder name; any name works.
 
-A [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server that lets an AI client drive the Mesen emulator and its debugger. It runs headless, talks JSON-RPC over stdio, and exposes 109 tools: load ROMs, step the CPU, read and write memory, set breakpoints, trace execution, take screenshots, record and replay input, and run Lua scripts, all with frame-exact, scriptable control.
+A [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server that lets an AI client drive the Mesen emulator and its debugger. It runs headless, talks JSON-RPC over stdio, and exposes 118 tools: load ROMs, step the CPU, read and write memory, set breakpoints, trace execution, take screenshots, record and replay input, and run Lua scripts, all with frame-exact, scriptable control.
 
 GaiaMesen is a fork of [MesenCE](https://github.com/nesdev-org/MesenCE), the community edition of [Mesen2](https://github.com/SourMesen/Mesen2): it keeps the emulator and its desktop UI unchanged and adds the server on top. The server is a regular **.NET 10** application (`dotnet MesenMcpHost.dll`); the server needs no installer and opens no window.
 
@@ -335,6 +335,22 @@ The core emulates every SNES expansion chip. The ones with a processor of their 
 - **DSP addresses.** DSP program addresses are byte offsets: instruction word `n` is at `n * 3` in `necDspMemory` / `dspProgramRom` (the `PC` register counts words).
 - **Tests.** `tools/tests/test_chips.py` runs all of this in CI on generated DSP-1 and SA-1 test ROMs with a fake firmware; its `smk` tests use Super Mario Kart and the real DSP-1B dump when `GAIAMESEN_SMK_ROM` and `GAIAMESEN_FIRMWARE_DIR` are set.
 
+## Disassembly, assembly and the GaiaLabs map
+
+`get_disassembly` shows the debugger's view, which decodes only what has run. The tools below read any code on demand, so an agent needs no disassembler script of its own.
+
+- **`disassemble`** lists a range for any CPU (65816, SA-1, SPC700, DSP, Super FX, Cx4, ...). Start at `address`, `prgOffset` (decimal ROM offset as in gaia `blocks.json`, or `"0x..."`) or `label`; stop at `end`/`length`, `count` or, with `stopAtEnd`, the first return or jump. 65816: `m` and `x` give the starting sizes (`true` = 8-bit), `REP`/`SEP` change them along the way, and an instruction the code/data log has seen run is decoded with the M/X it ran with (`stateFromRun`; `useRunState: false` turns that off). `format`: `json` rows, a `text` listing, or `gaialabs`.
+- **`trace_code`** (65816 / SA-1) follows branches and jumps from one or more entries, carries M/X through `REP`, `SEP`, `PHP` and `PLP`, and returns the instructions, branch-target labels, calls (followed with `followCalls`), indirect jumps it cannot follow, M/X `conflicts` (one place reached with two states) and the ROM `ranges` reached as `{start, end}` decimal offsets, the form of a gaia part. `stopAtCop` ends a path at `COP` (Quintet games put script operands after it). It never writes the code/data log: a traced byte is a reading, not evidence that it ran.
+- **`assemble`** uses Mesen's assembler (65816, SA-1, NES, PCE, Game Boy, SMS). It returns the bytes and errors per line; `write: true` writes them into memory (ROM edits stay in memory), `replaceBytes` pads with NOPs and refuses longer code, and the reply carries the original bytes as a ready `write_memory` undo. GaiaLabs spacing (`$0010, X`) is accepted.
+- **`format: gaialabs`** prints asm in the GaiaLabs style: `Name {` blocks, `  sublabel:` lines for branch targets, `; {offset}` tags with the decimal ROM offset, `$&name` / `$@name` for 2- and 3-byte ROM references, `code_XXXXXX` (ROM offset in hex) for unnamed code, and a `!name HHHH` define for each RAM or register name. It is a static reading for code the map does not cover yet: the data bank is not followed (absolute operands below `$2000` are taken as WRAM, `$2000-$7FFF` as registers, the rest as the program bank) and direct page operands stay numbers.
+
+**The GaiaLabs map.** gaia-kit stays the one source of the documented asm; the server reads it rather than rendering it again.
+
+- **`load_gaia_db`** imports a game of a gaia-games checkout as labels: `names/*.json` (ROM offset to name), `mnemonics.json` (RAM and register names), `notes/<region>/comments` and, with `notes: true`, the part notes. The game and region are found by the loaded ROM's SHA-1; the folder is `root`, `GAIA_GAMES_DIR`, or the working directory (the gaia docs start the server in gaia-games). After it, breakpoints, call stacks, traces and the tools above use the map's names.
+- **`get_gaia_asm`** returns the routine around an address from the extract (`local/<game>/extracted/<region>`, or `GAIA_LOCAL` from `.env.local`), exactly as gaia-kit wrote it, with the file's defines. It says when the place is not in the extract (still `Binary`, or not extracted), and when the extract is older than the map (`npm run extract <game> <region>`).
+- **`get_run_facts`** compares a ROM range of the code/data log (this run, plus any `load_cdl`) with the map: the M/X each executed instruction ran with against `overrides.json` (agree, differ, not run), the places where the logged M/X differs from what the instruction before leaves (after a call or a fall-through: override candidates), and the entry points and jump targets the log saw with their names. The log ORs every run together, so an instruction that ran both 8-bit and 16-bit reads as 8-bit. These are candidates: the map is never written.
+- **Tests.** `tools/tests/test_asm.py` covers all six tools on the generated test ROM and a small fake gaia-games folder.
+
 ## Breakpoints and conditions
 
 `set_breakpoints` takes a list of `{callbackType (read|write|exec, comma list), startAddress, endAddress, memType, condition, action, maxLogged, name}`.
@@ -541,7 +557,7 @@ More detail: [MCP_TOOLS_CONTRACT.md](MCP_TOOLS_CONTRACT.md) (behaviour of each e
 ## Tool Reference
 
 <!-- MCP-API:BEGIN -->
-_112 tools, generated from the server's `tools/list` by `tools/gen_api_docs.py`. Every tool also accepts the optional `slot` argument (see Conventions)._
+_118 tools, generated from the server's `tools/list` by `tools/gen_api_docs.py`. Every tool also accepts the optional `slot` argument (see Conventions)._
 
 | Category | Tools |
 |---|---|
@@ -551,6 +567,7 @@ _112 tools, generated from the server's `tools/list` by `tools/gen_api_docs.py`.
 | [Memory](#memory) | [`read_memory`](#read_memory), [`write_memory`](#write_memory), [`read_word`](#read_word), [`write_word`](#write_word), [`list_memory_types`](#list_memory_types), [`dump_memory`](#dump_memory), [`snapshot_memory`](#snapshot_memory), [`diff_snapshots`](#diff_snapshots), [`list_snapshots`](#list_snapshots), [`delete_snapshot`](#delete_snapshot), [`get_prg_rom_offset`](#get_prg_rom_offset), [`get_chr_rom_offset`](#get_chr_rom_offset), [`get_access_summary`](#get_access_summary), [`reset_access_counters`](#reset_access_counters) |
 | [Labels and addresses](#labels-and-addresses) | [`load_labels`](#load_labels), [`list_labels`](#list_labels), [`resolve_address`](#resolve_address), [`resolve_addresses`](#resolve_addresses), [`get_label_address`](#get_label_address) |
 | [Debugger](#debugger) | [`get_emulator_state`](#get_emulator_state), [`set_cpu_state`](#set_cpu_state), [`set_breakpoints`](#set_breakpoints), [`clear_breakpoints`](#clear_breakpoints), [`get_breakpoint_hits`](#get_breakpoint_hits), [`get_callstack`](#get_callstack), [`get_disassembly`](#get_disassembly), [`get_execution_trace`](#get_execution_trace), [`start_trace`](#start_trace), [`stop_trace`](#stop_trace), [`trace_between`](#trace_between), [`get_profiler_data`](#get_profiler_data) |
+| [Disassembly, assembly and the GaiaLabs map](#disassembly-assembly-and-the-gaialabs-map) | [`disassemble`](#disassemble), [`trace_code`](#trace_code), [`assemble`](#assemble), [`load_gaia_db`](#load_gaia_db), [`get_gaia_asm`](#get_gaia_asm), [`get_run_facts`](#get_run_facts) |
 | [Code/data log (CDL)](#codedata-log-cdl) | [`get_cdl_data`](#get_cdl_data), [`get_cdl_statistics`](#get_cdl_statistics), [`reset_cdl`](#reset_cdl), [`save_cdl`](#save_cdl), [`load_cdl`](#load_cdl) |
 | [Video and PPU](#video-and-ppu) | [`take_screenshot`](#take_screenshot), [`get_ppu_state`](#get_ppu_state), [`get_dma_state`](#get_dma_state), [`get_oam`](#get_oam), [`get_tilemap_info`](#get_tilemap_info), [`get_tilemap_size`](#get_tilemap_size), [`get_palette_info`](#get_palette_info) |
 | [Input](#input) | [`get_input`](#get_input), [`set_input`](#set_input), [`clear_input`](#clear_input), [`play_input`](#play_input), [`record_input`](#record_input), [`play_input_file`](#play_input_file) |
@@ -1027,6 +1044,103 @@ Get profiler function data.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `cpuType` | string |  | Optional CPU type |
+
+### Disassembly, assembly and the GaiaLabs map
+
+#### `disassemble`
+
+Decode a range as code, whether or not it has run (get_disassembly only decodes what ran). Any CPU type (65816, SPC700, NecDsp, Gsu, Cx4, ...). Start with one of address (CPU address), prgOffset (ROM file offset, decimal as in gaia blocks.json; or "0x...") or label. Stop at end/length (bytes) or count (instructions, default 64, max 4000), or at the first return or unconditional jump with stopAtEnd. 65816 / SA-1: m and x give the starting sizes (true or 1 = 8-bit, false or 0 = 16-bit; default: the CPU's current P); REP and SEP change them as the listing goes on. With useRunState (default true) an instruction that has run is decoded with the M/X it ran with, and the row says so. format: json (rows), text (a plain listing) or gaialabs (asm in the GaiaLabs style: {offset} tags, $& / $@ references, code_XXXXXX names, defines for RAM names). For the documented asm of code a gaia map already covers, use get_gaia_asm.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `address` | any |  | Start CPU address: number or "BB:AAAA" string |
+| `prgOffset` | any |  | ROM file offset (number, or "0x..." hex string) |
+| `label` | string |  | Start at this label |
+| `end` | any |  | End (exclusive), in the same kind as the start (CPU address or prgOffset) |
+| `length` | integer |  | Bytes to decode |
+| `count` | integer |  | Instructions to decode (default 64, max 4000) |
+| `stopAtEnd` | boolean |  | Stop after the first return (RTS/RTL/RTI) or unconditional jump/branch |
+| `m` | boolean |  | 65816: accumulator 8-bit (true) or 16-bit (false) |
+| `x` | boolean |  | 65816: index registers 8-bit (true) or 16-bit (false) |
+| `cpuFlags` | integer |  | Raw CPU flags byte for other CPUs (GBA/ST018: 0x20 = Thumb) |
+| `useRunState` | boolean |  | Decode instructions that have run with the state they ran with (default true) |
+| `format` | string |  | json (default) \| text \| gaialabs |
+| `cpuType` | string |  | Optional CPU type (default: the main CPU; chip = the game's expansion chip) |
+
+#### `trace_code`
+
+65816 / SA-1: follow the code from one or more entry points without running it: branches (both ways), BRA/BRL/JMP/JML, and with followCalls the JSR/JSL targets. M and X are carried along REP, SEP, PHP and PLP; a place reached with two different states is reported under conflicts. JSR/JSL are assumed to return with the state they got. Reports the instructions (sorted), labels for the branch targets (the loaded label, else code_<ROM offset hex>), calls, indirect jumps it cannot follow (JMP (abs,X) tables), and the ROM ranges reached as {start, end} decimal file offsets (end exclusive), the form of a gaia blocks.json part. Never writes the code/data log. Games that use COP as a script call (the Quintet games) put operands after COP; stopAtCop ends a path there.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `address` | any |  | Start CPU address: number or "BB:AAAA" string |
+| `prgOffset` | any |  | Entry ROM file offset (number, or "0x...") |
+| `label` | string |  | Entry label |
+| `entries` | array |  | More entries: CPU addresses, "BB:AAAA" strings or {address\|prgOffset\|label, m?, x?} |
+| `m` | boolean |  | Accumulator 8-bit at the entry (default: the state it ran with, else the CPU's current P) |
+| `x` | boolean |  | Index registers 8-bit at the entry |
+| `followCalls` | boolean |  | Also trace the routines that JSR/JSL reach (default false: listed under calls) |
+| `stopAtCop` | boolean |  | End a path at COP (default false) |
+| `useRunState` | boolean |  | Where an instruction has run, use the M/X it ran with (default true) |
+| `maxInstructions` | integer |  | Limit (default 5000, max 50000) |
+| `format` | string |  | json (default) \| text \| gaialabs |
+| `cpuType` | string |  | Snes (default) or Sa1 |
+
+#### `assemble`
+
+Assemble code with Mesen's assembler (65816, SA-1, SPC is not supported; also NES, PCE, Game Boy, SMS). One instruction per line, Mesen syntax: immediate width from the operand (#$12 = 8-bit, #$1234 = 16-bit), labels from the label manager, local labels as name:. Start with address, prgOffset or label. Returns the bytes per line and the errors. With write true the bytes are written into the CPU's memory (ROM edits stay in memory: revert_rom_changes or a reload undoes them); replaceBytes N pads the code with NOPs to N bytes and refuses code longer than N. The original bytes are returned so the change can be undone with write_memory.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `code` | string | yes | Assembly source, one instruction per line |
+| `address` | any |  | Start CPU address: number or "BB:AAAA" string |
+| `prgOffset` | any |  | ROM file offset (number, or "0x...") |
+| `label` | string |  | Start at this label |
+| `write` | boolean |  | Write the bytes into memory (default false: only assemble) |
+| `replaceBytes` | integer |  | Bytes being replaced: pad with NOPs up to this size; longer code is refused |
+| `cpuType` | string |  | Optional CPU type (default: the main CPU) |
+
+#### `load_gaia_db`
+
+Import a GaiaLabs game map (the gaia-games checkout) as labels: names (regions/<region>/names/*.json, ROM offset -> name), RAM and register names (mnemonics.json) and inline comments (notes/<region>/comments/*.json); with notes also the part notes. game and region default to the map whose sha1 matches the loaded ROM. root is the gaia-games folder (default: GAIA_GAMES_DIR, else the working directory or a parent of it). Labels then appear in disassemble, trace_code, call stacks, breakpoints and resolve_address, and get_gaia_asm / get_run_facts use this game. Read-only: the map is never written.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `root` | string |  | gaia-games folder |
+| `game` | string |  | Game id (folder under games/), default: matched by the ROM's sha1 |
+| `region` | string |  | Region (us, jp, ...), default: matched by the ROM's sha1 |
+| `notes` | boolean |  | Also put the part notes into the label comments (default false: they are long) |
+| `replace` | boolean |  | Remove all existing labels first (default true) |
+
+#### `get_gaia_asm`
+
+The documented asm of the gaia extract (local/<game>/extracted/<region>) at an address: the routine (or part) around it, with its notes, names and comments, exactly as gaia-kit wrote it, plus the file's defines. Give address, prgOffset or label (default: the current PC). When the place is not in the extract (still Binary, or not extracted yet) it says so; then use disassemble or trace_code (format gaialabs). It also says when the extract is older than the map (run npm run extract <game> <region> in gaia-games). Uses the game from load_gaia_db unless root/game/region are given.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `address` | any |  | CPU address: number or "BB:AAAA" string |
+| `prgOffset` | any |  | ROM file offset (number, or "0x...") |
+| `label` | string |  | Label |
+| `lines` | integer |  | Return this many lines around the place instead of the whole routine |
+| `maxLines` | integer |  | Cap for a routine (default 400) |
+| `root` | string |  | gaia-games folder |
+| `game` | string |  | Game id |
+| `region` | string |  | Region |
+| `extractDir` | string |  | Extract folder, when it is not <root>/local/<game>/extracted/<region> (GAIA_LOCAL) |
+
+#### `get_run_facts`
+
+65816: what the run, or a loaded code/data log (load_cdl), shows about a ROM range, next to the gaia map: each executed instruction's M/X (from the log) checked against overrides.json (agrees, differs, not run); places where the logged M/X differs from what the instruction before would leave (after a call, or after a fall-through: an override candidate); and the entry points and jump targets the log saw, with their names and M/X. A log merges every run: an instruction that ran 8-bit and 16-bit shows as 8-bit. Candidates only: nothing is written to the map. Range: start/end as decimal ROM offsets (end exclusive), as in blocks.json, or a bank ("bank": "0A").
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `start` | any |  | Start ROM offset (number or "0x...") |
+| `end` | any |  | End ROM offset, exclusive |
+| `bank` | string |  | A 64 KB ROM bank in hex (00-3F), instead of start/end |
+| `max` | integer |  | Rows per list (default 200, max 2000) |
+| `root` | string |  | gaia-games folder |
+| `game` | string |  | Game id |
+| `region` | string |  | Region |
 
 ### Code/data log (CDL)
 

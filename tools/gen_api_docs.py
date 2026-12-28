@@ -36,6 +36,8 @@ CATEGORIES = [
         "get_emulator_state", "set_cpu_state", "set_breakpoints", "clear_breakpoints", "get_breakpoint_hits",
         "get_callstack", "get_disassembly", "get_execution_trace", "start_trace", "stop_trace", "trace_between",
         "get_profiler_data"]),
+    ("Disassembly, assembly and the GaiaLabs map", [
+        "disassemble", "trace_code", "assemble", "load_gaia_db", "get_gaia_asm", "get_run_facts"]),
     ("Code/data log (CDL)", [
         "get_cdl_data", "get_cdl_statistics", "reset_cdl", "save_cdl", "load_cdl"]),
     ("Video and PPU", [
