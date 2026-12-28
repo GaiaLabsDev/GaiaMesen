@@ -8,6 +8,14 @@ The program enables NMI and sleeps (WAI). Every NMI:
 
 So a test can drive input (set_input, tas_step, a movie) and assert on WRAM, force lag frames by writing $0014, and
 check determinism, without any commercial ROM. Nothing is committed as a binary: `build()` returns the bytes.
+
+Expansion chip variants (`build(chip=...)`), for the coprocessor tests:
+
+- "dsp1": the same program with a DSP-1 cartridge header. The core then wants the DSP-1B firmware (dsp1b.rom); tests
+  install a fake 8 KB dump (`fake_dsp_firmware()`): eight NOPs and a jump back to 0, which the DSP runs forever.
+- "sa1": an SA-1 cartridge. The reset vector points at a stub that starts the SA-1 at SA1_RESET and then jumps to the
+  normal program. The SA-1 unlocks I-RAM and increments I-RAM $3000 (SA1_COUNTER) in a loop, so a test can watch it
+  run, step it and break on it. The SA-1 needs no firmware.
 """
 import os
 
@@ -72,17 +80,64 @@ _NMI = bytes([
 ])
 RTI = NMI + len(_NMI) - 1
 
+# SA-1 variant only: the SA-1 program and the main-CPU stub that starts it, right after the NMI handler.
+SA1_COUNTER = 0x3000       # I-RAM, seen at $3000 by both CPUs (memory type sa1InternalRam offset 0)
+SA1_RESET = RTI + 1
+_SA1 = bytes([
+    0x78,                    # SEI
+    0xA9, 0xFF,              # LDA #$FF
+    0x8D, 0x2A, 0x22,        # STA $222A (CIWP: let the SA-1 write all of I-RAM)
+    0xEE, 0x00, 0x30,        # loop: INC $3000
+    0x80, 0xFB,              # BRA loop
+])
+SA1_LOOP = SA1_RESET + 6
+SA1_STUB = SA1_RESET + len(_SA1)
+_SA1_STUB = bytes([
+    0xA9, SA1_RESET & 0xFF,  # LDA #<SA1_RESET
+    0x8D, 0x03, 0x22,        # STA $2203 (CRV: SA-1 reset vector)
+    0xA9, SA1_RESET >> 8,    # LDA #>SA1_RESET
+    0x8D, 0x04, 0x22,        # STA $2204
+    0x9C, 0x00, 0x22,        # STZ $2200 (CCNT: release the SA-1 from reset)
+    0x4C, RESET & 0xFF, RESET >> 8,   # JMP RESET
+])
 
-def build():
+CHIPS = {
+    # chip: (title, map mode, cartridge type)
+    None: (b"GAIAMESEN TEST ROM", 0x20, 0x00),
+    "dsp1": (b"GAIAMESEN DSP1 TEST", 0x20, 0x03),   # LoROM + DSP (the core picks DSP-1B for any title but Pilotwings)
+    "sa1": (b"GAIAMESEN SA1 TEST", 0x23, 0x33),     # SA-1
+}
+
+
+DSP_LOOP_WORDS = 9         # the fake DSP program: words 0-7 NOP, word 8 JMP 0
+
+
+def fake_dsp_firmware():
+    """An 8 KB DSP-1/1B dump (program ROM 6 KB + data ROM 2 KB) of the right size, but not a real dump.
+
+    The program is eight NOPs (OP, all fields 0) and JMP 0 (JP format: 10, BRCH $100, NA 0 = $A00000), stored as
+    24-bit little-endian words. In the debugger a DSP program address is the word index * 3 (a byte offset).
+    """
+    fw = bytearray(0x2000)
+    fw[8 * 3:8 * 3 + 3] = (0xA00000).to_bytes(3, "little")
+    return bytes(fw)
+
+
+def build(chip=None):
+    if chip not in CHIPS:
+        raise ValueError(f"unknown chip {chip!r}; use one of {sorted(c for c in CHIPS if c)}")
+    title_text, map_mode, cart_type = CHIPS[chip]
     rom = bytearray(b"\xFF" * 0x8000)
     code = _PROGRAM + _NMI
+    if chip == "sa1":
+        code += _SA1 + _SA1_STUB
     rom[0:len(code)] = code
 
     header = 0x7FC0
-    title = b"GAIAMESEN TEST ROM".ljust(21, b" ")
+    title = title_text.ljust(21, b" ")
     rom[header:header + 21] = title
-    rom[0x7FD5] = 0x20       # LoROM, slow
-    rom[0x7FD6] = 0x00       # ROM only
+    rom[0x7FD5] = map_mode
+    rom[0x7FD6] = cart_type
     rom[0x7FD7] = 0x05       # 32 KB
     rom[0x7FD8] = 0x00       # no SRAM
     rom[0x7FD9] = 0x01       # North America
@@ -98,7 +153,7 @@ def build():
     vec(0xFFEA, NMI)
     for emu in (0xFFF4, 0xFFF8, 0xFFFA, 0xFFFE):      # emulation COP, ABORT, NMI, IRQ/BRK
         vec(emu, RTI)
-    vec(0xFFFC, RESET)
+    vec(0xFFFC, SA1_STUB if chip == "sa1" else RESET)
 
     rom[0x7FDC:0x7FE0] = b"\xFF\xFF\x00\x00"
     checksum = sum(rom) & 0xFFFF
@@ -109,10 +164,10 @@ def build():
     return bytes(rom)
 
 
-def write(path):
+def write(path, chip=None):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "wb") as f:
-        f.write(build())
+        f.write(build(chip))
     return path
 
 
