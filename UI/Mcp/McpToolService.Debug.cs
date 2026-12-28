@@ -46,6 +46,7 @@ namespace Mesen.Mcp
 			public string MemType = "cpuDebug";
 			public string? Condition;
 			public int MaxLogged = 1000;
+			public CpuType Cpu = CpuType.Snes;
 		}
 
 		private sealed class McpMemorySnapshot
@@ -62,7 +63,9 @@ namespace Mesen.Mcp
 		{
 			// --- MCP-06 --------------------------------------------------------------------------
 			AddTool(tools, "set_breakpoints",
-				"Replace the active breakpoints. Each item: {callbackType: read|write|exec (or kinds:[..]), startAddress, endAddress?, memType?, condition?, action?, maxLogged?, name?}. " +
+				"Replace the active breakpoints. Each item: {callbackType: read|write|exec (or kinds:[..]), startAddress, endAddress?, memType?, cpuType?, condition?, action?, maxLogged?, name?}. " +
+				"The breakpoint watches cpuType when given (for example NecDsp, Sa1, Gsu, Cx4, St018, Spc, or the alias chip), else the CPU memType belongs to (dspProgramRom / necDspMemory = the DSP chip, spcRam = the SPC), else the main CPU; " +
+				"to catch the SA-1 or Super FX running code from the cartridge ROM use cpuType with memType snesPrgRom or cpuDebug. Hits of other CPUs carry cpuType and, for log rows, pc plus regs (every numeric register of that CPU). " +
 				"action=break (default) halts emulation; the condition is a native Mesen debugger expression (for example \"value == 0x55\" or \"(value & 0x0200) != 0\"). " +
 				"action=count and action=log never halt: hits are counted (and for log recorded with the registers, up to maxLogged, default 1000) by a hidden Lua callback; " +
 				"for these the condition is translated to Lua and supports value, oldvalue, address, pc (24-bit on SNES), a, x, y, sp, d, k, dbr, ps, frame, [addr] byte and {addr} word reads, && || ! != == < > <= >= & | ^ << >> + - * / %. " +
@@ -83,7 +86,8 @@ namespace Mesen.Mcp
 
 			// --- MCP-07 --------------------------------------------------------------------------
 			AddTool(tools, "list_memory_types",
-				"List every memory type of the loaded console with its size in bytes. The names can be used as the type of read_memory, write_memory, dump_memory, snapshot_memory and others.",
+				"List every memory type of the loaded console with its size in bytes and the CPU it belongs to. The names can be used as the type of read_memory, write_memory, dump_memory, snapshot_memory and others. " +
+					"Expansion chip memories appear when the game has one, for example dspProgramRom/dspDataRom/dspDataRam (DSP-1..4), sa1InternalRam, gsuWorkRam, cx4DataRam. Note: the alias dsp means the SPC sound DSP registers (spcDspRegisters).",
 				EmptySchema(), ToolListMemoryTypes);
 
 			AddTool(tools, "read_memory",
@@ -262,7 +266,7 @@ namespace Mesen.Mcp
 				throw new InvalidOperationException("breakpoints array is required.");
 			}
 
-			CpuType cpu = GetPrimaryCpuType();
+			CpuType primary = GetPrimaryCpuType();
 			List<InteropBreakpoint> interop = new List<InteropBreakpoint>();
 			_breakpoints.Clear();
 			_luaBreakpoints.Clear();
@@ -274,7 +278,14 @@ namespace Mesen.Mcp
 				int startAddress = GetAddressArg(entry, "startAddress", "start", "address") ?? throw new InvalidOperationException("Each breakpoint needs startAddress.");
 				int endAddress = GetAddressArg(entry, "endAddress", "end") ?? startAddress;
 				string memTypeName = GetOptionalString(entry, "memType") ?? "cpuDebug";
-				MemoryType memType = ResolveMemoryType(memTypeName, cpu);
+				//The CPU a breakpoint watches: cpuType when given, else the CPU the memory type belongs to (dspProgramRom or
+				//necDspMemory = the DSP chip, spcRam = the SPC), else the main CPU. A breakpoint made for the wrong CPU never fires.
+				CpuType? explicitCpu = ResolveCpuType(GetOptionalString(entry, "cpuType"));
+				MemoryType memType = ResolveMemoryType(memTypeName, explicitCpu ?? primary);
+				CpuType cpu = explicitCpu ?? CpuTypeOfMemory(memType) ?? primary;
+				if(cpu != primary) {
+					RequireCpuPresent(cpu);
+				}
 				string action = (GetOptionalString(entry, "action") ?? "break").ToLowerInvariant();
 				string? condition = GetOptionalString(entry, "condition");
 				string? name = GetOptionalString(entry, "name");
@@ -315,7 +326,8 @@ namespace Mesen.Mcp
 					_breakpoints.Add(new McpBreakpointSpec() {
 						Id = index,
 						CallbackType = kindsText,
-						MemType = memTypeName
+						MemType = memTypeName,
+						CpuType = cpu
 					});
 				} else {
 					_luaBreakpoints.Add(new LuaBreakpointSpec() {
@@ -327,7 +339,8 @@ namespace Mesen.Mcp
 						End = endAddress,
 						MemType = memTypeName,
 						Condition = string.IsNullOrWhiteSpace(condition) ? null : condition,
-						MaxLogged = Math.Clamp(GetOptionalInt(entry, "maxLogged") ?? 1000, 0, 100000)
+						MaxLogged = Math.Clamp(GetOptionalInt(entry, "maxLogged") ?? 1000, 0, 100000),
+						Cpu = cpu
 					});
 				}
 				index++;
@@ -335,7 +348,7 @@ namespace Mesen.Mcp
 
 			_interopBps = interop;
 			DebugApi.SetBreakpoints(interop.ToArray(), (uint)interop.Count);
-			LoadLuaBreakpointScript(cpu);
+			LoadLuaBreakpointScript(primary);
 
 			return Json(new JsonObject() {
 				["set"] = index,
@@ -380,6 +393,20 @@ namespace Mesen.Mcp
 			sb.Append("local function field(st, k) local v = st[k] if type(v) ~= 'number' then return 0 end return math.floor(v) end\n");
 			sb.Append("local function regs() local st = emu.getState() local k = field(st, 'cpu.k') local pc = field(st, 'cpu.pc') ")
 			  .Append("return { pc = (k << 16) | pc, a = field(st, 'cpu.a'), x = field(st, 'cpu.x'), y = field(st, 'cpu.y'), sp = field(st, 'cpu.sp'), d = field(st, 'cpu.d'), k = k, dbr = field(st, 'cpu.dbr'), ps = field(st, 'cpu.ps') } end\n");
+			//Registers of another CPU (an expansion chip or the SPC): every numeric field of its state. The SA-1's state nests its
+			//65816 registers under cpu. (copied to a, x, y, pc, ...; pc made 24-bit k:pc); the Super FX / ST018 pc is r15.
+			sb.Append("local function cregs(cpu) local st = emu.getCpuState(cpu) local r, nested = {}, {} for key, v in pairs(st) do ")
+			  .Append("local n = nil if type(v) == 'number' then n = math.floor(v) elseif type(v) == 'boolean' then n = v and 1 or 0 end ")
+			  .Append("if n ~= nil then r[key] = n local short = key:match('^cpu%.(.+)$') if short then nested[short] = n end end end ")
+			  .Append("for key, v in pairs(nested) do if r[key] == nil then r[key] = v end end ")
+			  .Append("if r.pc == nil then r.pc = r['r[15]'] or 0 elseif cpu == emu.cpuType.sa1 and r.k then r.pc = (r.k << 16) | r.pc end return r end\n");
+			sb.Append("local function enc(r) local p = {} for key, v in pairs(r) do p[#p + 1] = string.format('\"%s\":%d', key, v) end return '{' .. table.concat(p, ',') .. '}' end\n");
+			sb.Append("local function hitc(id, kind, address, value, log, max, cpu, cpuName)\n");
+			sb.Append("  COUNTS['c' .. id] = (COUNTS['c' .. id] or 0) + 1 DIRTY = true\n");
+			sb.Append("  if log and (LOGGED[id] or 0) < max then LOGGED[id] = (LOGGED[id] or 0) + 1 local r = cregs(cpu)\n");
+			sb.Append("    emu.log(string.format('").Append(BpRowPrefix).Append("{\"id\":%d,\"frame\":%d,\"kind\":\"%s\",\"address\":%d,\"value\":%d,\"cpuType\":\"%s\",\"pc\":%d,\"regs\":%s}', ")
+			  .Append("id, BASE + FRAME, kind, address, value or 0, cpuName, r.pc or 0, enc(r))) end\n");
+			sb.Append("end\n");
 			sb.Append("local function hit(id, kind, address, value, log, max)\n");
 			sb.Append("  COUNTS['c' .. id] = (COUNTS['c' .. id] or 0) + 1 DIRTY = true\n");
 			sb.Append("  if log and (LOGGED[id] or 0) < max then LOGGED[id] = (LOGGED[id] or 0) + 1 local r = regs()\n");
@@ -393,19 +420,24 @@ namespace Mesen.Mcp
 			sb.Append("emu.addEventCallback(publish, emu.eventType.codeBreak)\n");
 
 			foreach(LuaBreakpointSpec bp in _luaBreakpoints) {
-				MemoryType memType = ResolveMemoryType(bp.MemType, cpu);
+				bool otherCpu = bp.Cpu != cpu;
+				MemoryType memType = ResolveMemoryType(bp.MemType, bp.Cpu);
 				string luaMem = LuaMemTypeName(memType);
-				string condition = bp.Condition != null ? TranslateConditionToLua(bp.Condition, memType) : "true";
+				string luaCpu = "emu.cpuType." + char.ToLowerInvariant(bp.Cpu.ToString()[0]) + bp.Cpu.ToString().Substring(1);
+				string condition = bp.Condition != null ? TranslateConditionToLua(bp.Condition, memType, otherCpu ? $"cregs({luaCpu})" : "regs()") : "true";
 				bool log = bp.Action == "log";
 				foreach(string kind in bp.Kinds.Split('|')) {
 					string callbackType = kind switch { "read" => "read", "write" => "write", _ => "exec" };
+					string hitCall = otherCpu
+						? $"hitc({bp.Id}, '{kind}', address, value, {(log ? "true" : "false")}, {bp.MaxLogged}, {luaCpu}, '{bp.Cpu}')"
+						: $"hit({bp.Id}, '{kind}', address, value, {(log ? "true" : "false")}, {bp.MaxLogged})";
 					sb.Append("emu.addMemoryCallback(function(address, value) ")
 					  .Append("local oldvalue = emu.read(address, emu.memType.").Append(luaMem).Append(") ")
 					  .Append("local ok, met = pcall(function() return ").Append(condition).Append(" end) ")
-					  .Append("if ok and met then hit(").Append(bp.Id).Append(", '").Append(kind).Append("', address, value, ").Append(log ? "true" : "false").Append(", ").Append(bp.MaxLogged).Append(") end ")
+					  .Append("if ok and met then ").Append(hitCall).Append(" end ")
 					  .Append("end, emu.callbackType.").Append(callbackType).Append(", ")
 					  .Append(bp.Start.ToString(CultureInfo.InvariantCulture)).Append(", ").Append(bp.End.ToString(CultureInfo.InvariantCulture))
-					  .Append(", nil, emu.memType.").Append(luaMem).Append(")\n");
+					  .Append(", ").Append(otherCpu ? luaCpu : "nil").Append(", emu.memType.").Append(luaMem).Append(")\n");
 				}
 			}
 
@@ -424,7 +456,7 @@ namespace Mesen.Mcp
 			RegexOptions.Compiled);
 
 		/// <summary>Translates a Mesen-style condition expression to a Lua boolean/number expression.</summary>
-		private string TranslateConditionToLua(string expression, MemoryType memType)
+		private string TranslateConditionToLua(string expression, MemoryType memType, string regsCall = "regs()")
 		{
 			string luaMem = LuaMemTypeName(memType);
 			StringBuilder sb = new StringBuilder();
@@ -506,7 +538,7 @@ namespace Mesen.Mcp
 
 			string body = sb.ToString();
 			if(usesRegs) {
-				body = "(function() local R = regs() return " + body + " end)()";
+				body = "(function() local R = " + regsCall + " return " + body + " end)()";
 			}
 			return body;
 		}
@@ -519,6 +551,9 @@ namespace Mesen.Mcp
 		{
 			int id = row["id"]?.GetValue<int>() ?? -1;
 			LuaBreakpointSpec? spec = _luaBreakpoints.FirstOrDefault(b => b.Id == id);
+			if(spec != null) {
+				cpu = spec.Cpu;
+			}
 			MemoryType configured;
 			try { configured = ResolveMemoryType(spec?.MemType ?? "cpuDebug", cpu); } catch { configured = cpu.ToMemoryType(); }
 			row["memType"] = CamelName(configured);
@@ -695,7 +730,10 @@ namespace Mesen.Mcp
 				case "videoram":
 					return cpu.GetVramMemoryType();
 				case "spcram": return MemoryType.SpcRam;
+				//"dsp" is the SPC's sound DSP (S-DSP), kept for compatibility; the expansion chip's memories are
+				//dspProgramRom, dspDataRom, dspDataRam and necDspMemory.
 				case "dsp":
+				case "spcdsp":
 				case "dspregisters": return MemoryType.SpcDspRegisters;
 				case "register":
 				case "registers": return MemoryType.SnesRegister;
@@ -724,7 +762,8 @@ namespace Mesen.Mcp
 				rows.Add((JsonNode)new JsonObject() {
 					["name"] = CamelName(type),
 					["enumName"] = type.ToString(),
-					["sizeBytes"] = size
+					["sizeBytes"] = size,
+					["cpuType"] = CpuTypeOfMemory(type)?.ToString()
 				});
 			}
 			return Json(new JsonObject() {
