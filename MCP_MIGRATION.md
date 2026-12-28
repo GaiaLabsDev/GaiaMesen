@@ -23,6 +23,10 @@ The server was ported from mesen2-mcp 0.6.0 without changing tool names, paramet
 
 Ported from the (then uncommitted) TAS work of mesen2-mcp: an editable per-frame input timeline driven by a new core input provider (`Core/Shared/Movies/TasInputProvider`), per-poll lag bookkeeping in `BaseControlManager`, Lua `emu.getLagCount/getPollCount/isLagFrame/getTasFrame/getTasInput`, and 28 MCP tools (`tas_*`, `ram_search_*`, `watch_*`), including BizHawk `.bk2` import/export. See [MCP_README.md](MCP_README.md#tas-tooling). Input injection is SNES-controller only for now. In GaiaMesen the TAS working files live in the host's instance folder (`<instance>/tas`).
 
+## Expansion chips (0.8.0)
+
+New in GaiaMesen (not in mesen2-mcp): chip CPUs (DSP-1..4/ST010/ST011, SA-1, Super FX, Cx4, ST018) work in `get_emulator_state`, `set_cpu_state`, `step_instruction` and `set_breakpoints` through `cpuType`; `load_rom` fails with `missing_firmware` instead of running a DSP game without its chip; `list_firmware`, `install_firmware` (instance folder only) and `get_coprocessor_info` are new. See [MCP_README.md](MCP_README.md#expansion-chips) and the 0.8.0 block of [MCP_TOOLS_CONTRACT.md](MCP_TOOLS_CONTRACT.md).
+
 ## Start MCP Server Mode
 
 Preferred (stable stdio host):

@@ -22,6 +22,8 @@ CATEGORIES = [
     ("Session, ROM and slots", [
         "load_rom", "get_rom_info", "stop", "reset", "pause", "resume", "get_timing_info", "revert_rom_changes",
         "list_slots", "switch_slot", "compare_runs"]),
+    ("Expansion chips and firmware", [
+        "get_coprocessor_info", "list_firmware", "install_firmware"]),
     ("Execution and stepping", [
         "advance_frame", "step_instruction", "step_scanline", "step_cpu_cycles", "rewind", "run_until"]),
     ("Memory", [

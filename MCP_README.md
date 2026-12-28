@@ -28,7 +28,7 @@ The server works with the systems Mesen emulates. The PPU, DMA, OAM and tilemap 
 
 1. Install the [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0). On Linux and macOS also install SDL2.
 2. Download the zip for your platform from the [latest release](https://github.com/GaiaLabsDev/GaiaMesen/releases/latest) (`GaiaMesen-MCP-<version>-<rid>.zip`) and extract it to a permanent folder.
-3. Add the server to your MCP client (Cursor shown; other clients are covered [below](#4-register-the-server-with-your-mcp-client)):
+3. Add the server to your MCP client (Cursor shown; other clients are covered [below](#5-register-the-server-with-your-mcp-client)):
 
 ```json
 {
@@ -43,7 +43,7 @@ The server works with the systems Mesen emulates. The PPU, DMA, OAM and tilemap 
 
 4. Ask the client to `load_rom` one of your ROM files, then `advance_frame` and `take_screenshot`.
 
-No ROMs are included. Use only ROMs you are entitled to use.
+No ROMs are included. Use only ROMs you are entitled to use. Games with a DSP or ST01x chip (Super Mario Kart, Pilotwings, Top Gear 3000, ...) also need a dump of the chip's firmware: see [step 3 of the installation](#3-firmware-for-expansion-chip-games).
 
 ## Installation
 
@@ -54,6 +54,7 @@ No ROMs are included. Use only ROMs you are entitled to use.
 - **Linux and macOS only:** SDL2, which the native emulation core links against even when running headless. Linux: `sudo apt install libsdl2-2.0-0` (Debian/Ubuntu) or your distribution's `SDL2` package. macOS: `brew install sdl2`. Windows needs nothing besides .NET.
 - An MCP client that can start a stdio server (Cursor, Claude Desktop, Claude Code, VS Code, Codex CLI, ...).
 - Your own ROM files. No ROMs are included.
+- For games with a DSP-1/2/3/4, ST010, ST011 or ST018 chip: a dump of that chip's firmware (see step 3). No firmware is included either.
 
 ### 2. Download
 
@@ -75,7 +76,31 @@ Per-OS steps after extracting:
 - **macOS:** remove the download quarantine flag: `xattr -dr com.apple.quarantine ~/gaiamesen-mcp`.
 - **Linux:** make sure SDL2 is installed (see Requirements). If the native libraries still fail to load, install `libfontconfig1` (needed by SkiaSharp).
 
-### 3. Check that it starts
+### 3. Firmware for expansion-chip games
+
+Most games, including SA-1, Super FX, Cx4, S-DD1 and SPC7110 games, need nothing more. Games with a NEC DSP or Seta ST01x chip run that chip's own program, which is not in the ROM: the emulator needs a dump of it, and none is included. Without it, `load_rom` fails with the code `missing_firmware`, names the file it looked for, and leaves no game loaded.
+
+| Firmware type | File name | Size | Games |
+|---|---|---|---|
+| `DSP1B` | `dsp1b.rom` | 8,192 bytes | Super Mario Kart and most other DSP-1 games |
+| `DSP1` | `dsp1.rom` | 8,192 bytes | Pilotwings |
+| `DSP2` | `dsp2.rom` | 8,192 bytes | Dungeon Master |
+| `DSP3` | `dsp3.rom` | 8,192 bytes | SD Gundam GX |
+| `DSP4` | `dsp4.rom` | 8,192 bytes | Top Gear 3000 |
+| `ST010` | `st010.rom` | 53,248 bytes | F1 ROC II |
+| `ST011` | `st011.rom` | 53,248 bytes | Hayazashi Nidan Morita Shougi |
+| `ST018` | `st018.rom` | 163,840 bytes | Hayazashi Nidan Morita Shougi 2 |
+
+The file must be a combined dump (program ROM followed by data ROM) of exactly that size; split `<name>.program.rom` + `<name>.data.rom` files also work when you place them by hand. Dump the firmware from hardware you own.
+
+There are two ways to provide it:
+
+- **Once for every agent (recommended):** put the file in the `Firmware` folder of your desktop GaiaMesen home folder (Windows: `Documents\MesenCE\Firmware`, or `Documents\Mesen2\Firmware` if you still use a Mesen 2 settings folder; Linux and macOS: `~/.config/MesenCE/Firmware`. A portable desktop install keeps its own folder, which the server does not read. `list_firmware` shows the folder the server reads as `userFirmwareDir`). The desktop UI also puts it there when it asks for the file. Each MCP host copies new files from that folder into its own instance folder before every `load_rom`, so a file added there while hosts are running is picked up on their next load.
+- **Per agent:** an agent calls `install_firmware {type: "DSP1B", sourcePath: "<path of the dump>"}`. It copies the file into that host's own instance folder only (`<instance>/Firmware`, the folder set with `--mcp-instance-dir`); it never writes to your Mesen home folder, so it does not affect other agents or the desktop UI. The size must match; a file whose SHA-256 is not the known good dump is still installed, with a warning.
+
+`list_firmware` shows every firmware file, which ones the host has, and whether each matches the known good dump. After loading, `get_rom_info.coprocessor.firmware` (or `get_coprocessor_info`) says which dump the chip runs.
+
+### 4. Check that it starts
 
 The server speaks JSON-RPC on stdin/stdout, so it simply waits for a client. This sends one `initialize` request and should print a JSON line containing `"serverInfo"`:
 
@@ -89,7 +114,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":
 
 Each server process runs in its own instance folder (a new folder under `<temp>/GaiaMesen-mcp/` unless `--mcp-instance-dir` is given) and never writes to the desktop Mesen home folder; native libraries are loaded from next to the host or from a shared read-only cache (`<temp>/GaiaMesen-mcp/.native/`). A ROM is not needed to start. Load one with the `load_rom` tool, or pass `--mcp-rom=<file>` in the client configuration.
 
-### 4. Register the server with your MCP client
+### 5. Register the server with your MCP client
 
 Every client needs the same three things: the command `dotnet`, the **absolute** path to `MesenMcpHost.dll` as the first argument, and optional [startup flags](#startup-flags). Use forward slashes in JSON on Windows. Restart the client (or reload its MCP servers) after editing a config file.
 
@@ -164,7 +189,7 @@ Optional settings for any of them: `"env": {"MESEN_MCP_DEBUG": "1"}` writes the 
 
 If the client cannot find `dotnet` (common for macOS and Linux desktop apps, which do not inherit your shell `PATH`), put the full path in `command`: the output of `which dotnet`, for example `/usr/local/share/dotnet/dotnet`, `/opt/homebrew/bin/dotnet` or `/usr/bin/dotnet`.
 
-### 5. First session
+### 6. First session
 
 Ask the client to call `load_rom` with the absolute path of a ROM, then `get_rom_info`, `advance_frame` and `take_screenshot`. When those work, the rest of the tools (see [Tool Reference](#tool-reference)) are available. The built-in `self_test` tool checks the scripting and emulation features on your machine.
 
@@ -182,6 +207,7 @@ Stop the server in your client (or quit the client) so the DLLs are not locked, 
 | Server starts but tools time out | The ROM is large or the machine slow: pass `timeoutMs` to the stepping tool, or use `turbo`. |
 | Build or update fails with "file is being used by another process" | The client still runs the old host. Stop the server first. |
 | Garbage or JSON errors on the client | Something wrote to stdout. Do not wrap the host in a script that prints; run `dotnet MesenMcpHost.dll` directly. |
+| `load_rom` fails with `missing_firmware` | The game has a DSP or ST01x chip and its firmware dump is not installed. Put the file named in the error into your Mesen `Firmware` folder or call `install_firmware` (see [Firmware](#3-firmware-for-expansion-chip-games)). |
 | Need more detail | Set `MESEN_MCP_DEBUG=1` and read the client's MCP log, or call `get_capabilities` and `self_test`. |
 
 ## Building from source
@@ -275,7 +301,7 @@ Several agents can each start their own server on the same machine, at the same 
 
 - **Instance folder.** Every host gets its own folder, which becomes Mesen's home folder for that process: settings, battery saves (`Saves`), save states, debugger files (CDL), `LuaScriptData`, recent games, the state files of named slots (`slots/`), temp files and, by default, the results folder. Default: `<temp>/GaiaMesen-mcp/<date>-<time>-<pid>-<random>/`; set it with `--mcp-instance-dir=<dir>` to keep or reuse one.
 - **Locking.** The instance folder is locked while its host runs (`.instance.lock`); a second host asking for the same folder exits with code 3 and a message on stderr, so two hosts can never share one by accident.
-- **The user's Mesen home folder is read only.** At start the host copies `settings.json` (a snapshot, never saved back), `Firmware/` and `Saves/` from it into the instance folder, so BIOS-dependent games and existing battery saves behave as in the desktop UI; folder overrides in those settings are ignored. `--mcp-savestateslot` / `load_rom saveStateSlot` read the slot from the instance first, then from the user's `SaveStates`.
+- **The user's Mesen home folder is read only.** At start the host copies `settings.json` (a snapshot, never saved back), `Firmware/` and `Saves/` from it into the instance folder, so BIOS-dependent games and existing battery saves behave as in the desktop UI; folder overrides in those settings are ignored. Before every `load_rom` it copies firmware files that appeared there since (files the instance already has are kept). `install_firmware` writes only to the instance's own `Firmware/`. `--mcp-savestateslot` / `load_rom saveStateSlot` read the slot from the instance first, then from the user's `SaveStates`.
 - **Explicit flags still win.** `--mcp-results-dir` and `--mcp-lib-dir` work as before. Hosts that share one `--mcp-results-dir` keep their slot states apart (they live in the instance folder); files they write with the same relative name in a shared results folder do of course overwrite each other, so give each agent its own results folder when that matters.
 - **Native libraries** are loaded from next to the host (the build copies `MesenCore` there) or from a shared, content-addressed, read-only cache under `<temp>/GaiaMesen-mcp/.native/`; nothing is copied per instance and the core is never loaded from the desktop home folder (which may hold another version).
 - **Cleanup.** An automatic instance folder is deleted when its host exits, unless results were written to its default results folder; leftover automatic folders are pruned after 3 days. An explicit `--mcp-instance-dir` is never deleted.
@@ -292,12 +318,22 @@ Several agents can each start their own server on the same machine, at the same 
 - **Errors.** Expected failures return `isError: true` with `{"error": {"code": "...", "message": "...", "details": {...}}}` (for example `rom_mismatch`, `invalid_condition`, `no_trace`). Unexpected failures return `Error: <message>` text.
 - **Stepping tools** (`advance_frame`, `step_*`, `run_script`, `run_until`, `play_input`, `trace_between`, ...) block until done, a breakpoint hits or the timeout expires and return `{stopReason, framesAdvanced, instructionsExecuted, frame, elapsedMs, framesPerSecond, cpu, break?}`. `stopReason` is `done`, `breakpoint`, `break` (BRK/STP exception), `script_done`, `condition` or `timeout`. `cpu` on SNES is `{k, pc, pc24, a, x, y, sp, d, dbr, ps, psFlags, emulationMode}`.
 - **Turbo.** `turbo: true` removes the frame limiter for the call. It defaults to on when the server runs without video and audio (about 200-370 frames per second on a desktop).
-- **Addresses.** Tools that take a CPU address accept an integer or a `"BB:AAAA"` string. Memory-type names (`snesMemory`, `snesPrgRom`, `snesWorkRam`, `snesCgRam`, `snesVideoRam`, `snesSpriteRam`, `spcRam`, ...) are listed by `list_memory_types`; the short names `cgram`, `vram`, `spcram`, `dsp`, `palette` also work.
+- **Addresses.** Tools that take a CPU address accept an integer or a `"BB:AAAA"` string. Memory-type names (`snesMemory`, `snesPrgRom`, `snesWorkRam`, `snesCgRam`, `snesVideoRam`, `snesSpriteRam`, `spcRam`, ...) are listed by `list_memory_types`; the short names `cgram`, `vram`, `spcram`, `dsp`, `palette` also work. `dsp` (also `spcdsp`) is the SPC's sound DSP; an expansion chip's memories are `dspProgramRom`, `dspDataRom`, `dspDataRam`, `sa1InternalRam`, `gsuWorkRam`, `cx4DataRam` and so on.
 - **Files.** Relative output paths (`dump_memory`, `take_screenshot`, `start_trace`, `save_cdl`, `record_input`, ...) go to the results folder. Scripts write there with `emu.mcp.writeFile(name, bytes, append?)`; names with `..`, absolute paths or drive letters are refused.
 - **States.** `save_state_file` writes a sidecar `<path>.json` with the ROM SHA-1; `load_state_file` and `load_rom` refuse a state saved for another ROM (`rom_mismatch`) unless `requireRomMatch=false`.
 - **Slots (two ROMs).** Every tool accepts an optional `slot` string. `load_rom {path, slot}` registers the ROM under that name; any other tool called with `slot` first switches to that ROM (the server saves the state and labels of the slot it leaves, and restores the other). `load_rom` with a `slot` makes that slot the active one (the slot it leaves is saved to `<results>/slots/<name>.mss`), so call `switch_slot` before reading anything that belongs to the other ROM. `list_slots`, `switch_slot` and `compare_runs` build on this.
 - **Rewind.** `rewind {seconds | frames}` uses the emulator's rewind history (granularity 30 frames), lands exactly that far back and leaves the emulator in normal mode with Lua callbacks intact. It replies `{framesRewound, frameBefore, frameAfter, jumps, forwardFrames}`; with no or too little history it refuses (`rewind_unavailable`, `rewind_insufficient_history`, both with `rewindAvailableFrames`) and restores the state unless `allowPartial` is set. For repeatable time travel prefer `save_state_file`/`load_state_file`.
 - **Events.** The server sends `notifications/mesen/event` notifications. By default: `breakpoint_hit` (halting breakpoints and exception breaks only; step completions are not events), `game_loaded`, `game_paused`, `game_resumed`, `emulation_stopped`. `subscribe_events` selects the set and adds `state_loaded`, `frame_end`, `script_log` and `error`.
+
+## Expansion chips
+
+The core emulates every SNES expansion chip. The ones with a processor of their own are separate CPU types in the tools: `NecDsp` (DSP-1/1B/2/3/4, ST010, ST011), `Sa1`, `Gsu` (Super FX), `Cx4` and `St018`. `get_rom_info.cpuTypes` lists the CPUs of the loaded game, `get_rom_info.coprocessor` (also `get_coprocessor_info`) names its chip, its CPU type, its memory types and, for DSP chips, the firmware in use. Games with a DSP or ST01x chip need a firmware dump: see [Firmware](#3-firmware-for-expansion-chip-games).
+
+- **State.** `get_emulator_state` returns the main CPU plus `coprocessors` (the SPC and the chip). `get_emulator_state {cpuType}` and `set_cpu_state {cpuType, state: {cpu: {...}}}` read and patch one chip's registers. `cpuType` accepts the enum names and the aliases `dsp`, `dsp1`, `superfx`, `sa-1` and `chip` (the loaded game's chip). A CPU the game does not have is refused with `cpu_not_present`.
+- **Stepping.** `step_instruction {cpuType, count}` steps that CPU; the rest of the console runs along with it. `get_disassembly`, `get_callstack` and `get_profiler_data` also take `cpuType`.
+- **Breakpoints.** A breakpoint watches the CPU of its `memType` (`necDspMemory` / `dspProgramRom`: the DSP; `sa1InternalRam`: the SA-1; `spcRam`: the SPC) or the CPU given with `cpuType`. The SA-1 and the Super FX run code from the cartridge ROM, so to break on them use `cpuType` with `cpuDebug` or `snesPrgRom` addresses. Count/log hits of another CPU carry `cpuType`, `pc` and `regs` (every numeric register of that CPU), and conditions use that CPU's registers.
+- **DSP addresses.** DSP program addresses are byte offsets: instruction word `n` is at `n * 3` in `necDspMemory` / `dspProgramRom` (the `PC` register counts words).
+- **Tests.** `tools/tests/test_chips.py` runs all of this in CI on generated DSP-1 and SA-1 test ROMs with a fake firmware; its `smk` tests use Super Mario Kart and the real DSP-1B dump when `GAIAMESEN_SMK_ROM` and `GAIAMESEN_FIRMWARE_DIR` are set.
 
 ## Breakpoints and conditions
 
@@ -444,6 +480,7 @@ Options (each also an environment variable):
 | `--iog-rom` | `GAIAMESEN_IOG_ROM` | `C:\Work\gaia-iog-baserom\rebuilt\Illusion of Gaia.smc` (the baserom root is `GAIAMESEN_IOG_BASEROM`) |
 | `--iog-labels`, `--iog-states`, `--iog-bk2` | `GAIAMESEN_IOG_LABELS`, `..._STATES`, `..._BK2` | `artifacts/labels/iog-original.mlb`, `rebuilt/states`, `rebuilt/lehulk-illusionofgaia.bk2` of the baserom (read only) |
 | `--keep-instances` | | keep the hosts' instance folders (screenshots, TAS sessions) after the run |
+| | `GAIAMESEN_SMK_ROM`, `GAIAMESEN_FIRMWARE_DIR` | Super Mario Kart ROM and a folder holding `dsp1b.rom`, for the `smk` tests in `test_chips.py` (skipped when either is missing) |
 
 Give option values in the `--option=value` form (`--mcp-host=C:\path\MesenMcpHost.dll`): with a separate value pytest takes an existing path for a test path and looks for its configuration next to it.
 
@@ -453,7 +490,7 @@ Library layout:
 |---|---|
 | `gaiatest/client.py` | `Mesen`, the stdio client. Same API as the baserom harness's `mcp_client.py` (`call`, `raw`, `try_call`, `tools`, `run_script_checked`, `mem`/`u8`/`u16`/`poke`/`shot`, `close`), so harness code runs unchanged; adds `instance_dir`, `results_dir`, `lib_dirs` and `.exe` hosts |
 | `gaiatest/asserts.py` | Assertions whose failure message says what, where and at which frame: `assert_u8`/`assert_u16`/`assert_bytes`, `memory_change(...)` + `assert_changed(by=, to=)`/`assert_unchanged()`, `advance_to_frame`, `assert_reaches(addr, value, within=N)` (run_until), `assert_lua_condition`, `counting_breakpoint` + `assert_breakpoint_hit(count=/at_least=/at_most=)`, `script_result`/`assert_script_result`, `screenshot_hash`/`assert_screenshot_hash` (hash of the decoded pixels, not the PNG bytes), `assert_tas_deterministic` (tas_verify, two or more replays hash the same), `assert_tas_matches_checkpoints`, `assert_tas_input(frame, buttons)` |
-| `gaiatest/testrom.py` | A 32 KB SNES test ROM built in code (nothing binary is committed): frame counter at `$0010`, joypad 1 mirror at `$0012`, lag switch at `$0014`, A-press counter at `$0015` |
+| `gaiatest/testrom.py` | A 32 KB SNES test ROM built in code (nothing binary is committed): frame counter at `$0010`, joypad 1 mirror at `$0012`, lag switch at `$0014`, A-press counter at `$0015`. `build("dsp1")` and `build("sa1")` make DSP-1 and SA-1 cartridges of it (the SA-1 increments I-RAM `$3000` in a loop), and `fake_dsp_firmware()` an 8 KB DSP dump that loops over 9 instructions |
 | `gaiatest/iog.py` | Illusion of Gaia addresses (sceneNext `$0642`, sceneCurrent `$0644`, banner `$00B4`, player position), state names, `quick_warp`, `wait_banner` |
 | `gaiatest/plugin.py` | Options, markers (`iog`, `slow`) and fixtures: `mesen` (a fresh host with its own instance folder), `start_mesen` (factory for several hosts), `test_rom`/`test_game`, `iog_paths`/`iog_game` (ROM loaded and checked, labels loaded), `load_state(m, name)`, `iog_bk2`, `movie` (TAS helper: `new`, `import_bk2`, `step`, `timeline([(frames, buttons), ...])`, `play`, `seek`, `status`, `export_bk2`) |
 
@@ -504,11 +541,12 @@ More detail: [MCP_TOOLS_CONTRACT.md](MCP_TOOLS_CONTRACT.md) (behaviour of each e
 ## Tool Reference
 
 <!-- MCP-API:BEGIN -->
-_109 tools, generated from the server's `tools/list` by `tools/gen_api_docs.py`. Every tool also accepts the optional `slot` argument (see Conventions)._
+_112 tools, generated from the server's `tools/list` by `tools/gen_api_docs.py`. Every tool also accepts the optional `slot` argument (see Conventions)._
 
 | Category | Tools |
 |---|---|
 | [Session, ROM and slots](#session-rom-and-slots) | [`load_rom`](#load_rom), [`get_rom_info`](#get_rom_info), [`stop`](#stop), [`reset`](#reset), [`pause`](#pause), [`resume`](#resume), [`get_timing_info`](#get_timing_info), [`revert_rom_changes`](#revert_rom_changes), [`list_slots`](#list_slots), [`switch_slot`](#switch_slot), [`compare_runs`](#compare_runs) |
+| [Expansion chips and firmware](#expansion-chips-and-firmware) | [`get_coprocessor_info`](#get_coprocessor_info), [`list_firmware`](#list_firmware), [`install_firmware`](#install_firmware) |
 | [Execution and stepping](#execution-and-stepping) | [`advance_frame`](#advance_frame), [`step_instruction`](#step_instruction), [`step_scanline`](#step_scanline), [`step_cpu_cycles`](#step_cpu_cycles), [`rewind`](#rewind), [`run_until`](#run_until) |
 | [Memory](#memory) | [`read_memory`](#read_memory), [`write_memory`](#write_memory), [`read_word`](#read_word), [`write_word`](#write_word), [`list_memory_types`](#list_memory_types), [`dump_memory`](#dump_memory), [`snapshot_memory`](#snapshot_memory), [`diff_snapshots`](#diff_snapshots), [`list_snapshots`](#list_snapshots), [`delete_snapshot`](#delete_snapshot), [`get_prg_rom_offset`](#get_prg_rom_offset), [`get_chr_rom_offset`](#get_chr_rom_offset), [`get_access_summary`](#get_access_summary), [`reset_access_counters`](#reset_access_counters) |
 | [Labels and addresses](#labels-and-addresses) | [`load_labels`](#load_labels), [`list_labels`](#list_labels), [`resolve_address`](#resolve_address), [`resolve_addresses`](#resolve_addresses), [`get_label_address`](#get_label_address) |
@@ -539,7 +577,7 @@ Load a ROM file and optionally restore a save state path or slot. Returns the RO
 
 #### `get_rom_info`
 
-Get info about the loaded ROM: path, file size, SHA-1, CRC32, SNES header (map mode, speed, title, checksum), PRG size and console timing.
+Get info about the loaded ROM: path, file size, SHA-1, CRC32, SNES header (map mode, speed, title, checksum), PRG size, console timing, cpuTypes and coprocessor (the expansion chip with its own CPU, as get_coprocessor_info returns it; null when there is none).
 
 _No parameters._
 
@@ -610,6 +648,32 @@ Play the same recorded input on two slots and report the first divergence of the
 | `frames` | integer |  | Limit the compared frames (default: whole recording) |
 | `maxDivergences` | integer |  | Maximum divergences listed (default 20) |
 
+### Expansion chips and firmware
+
+#### `get_coprocessor_info`
+
+Describe the loaded game's expansion chip: chip name, its CPU type (use it as cpuType in get_emulator_state, set_cpu_state, step_instruction, get_disassembly, set_breakpoints), its memory types, and for NEC DSP chips which firmware dump is in use. coprocessor is null when the game has no chip with its own CPU.
+
+_No parameters._
+
+#### `list_firmware`
+
+List the firmware dumps that SNES expansion chips need (DSP-1/1B/2/3/4, ST010, ST011, ST018) and other BIOS files: file name, size, the games that use it, and whether this host has it installed (with its SHA-256 and whether that matches a known good dump). firmwareDir is this host's own folder, the one load_rom reads and install_firmware writes; files in your Mesen Firmware folder are copied into it before each load.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `all` | boolean |  | Include non-SNES firmware (BIOS files of other consoles). Default false. |
+
+#### `install_firmware`
+
+Copy a firmware dump into this host's own Firmware folder (the MCP instance folder, never your Mesen folder), under the file name the core looks for. type is a firmware type from list_firmware (for example DSP1B for Super Mario Kart). The file size must match; a SHA-256 that differs from the known good dump is installed with a warning. Takes effect on the next load_rom. Fails with code already_installed when a different file is there, unless overwrite is true.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `type` | string | yes | Firmware type, e.g. DSP1B, DSP1, DSP2, DSP3, DSP4, ST010, ST011, ST018 |
+| `sourcePath` | string | yes | Path of the dump to copy (absolute, or relative to the host's working folder) |
+| `overwrite` | boolean |  | Replace a different file that is already installed (default false) |
+
 ### Execution and stepping
 
 #### `advance_frame`
@@ -624,12 +688,13 @@ Advance by one or more frames (default 1, max 200000). Blocks until done, a brea
 
 #### `step_instruction`
 
-Step CPU instructions synchronously. Returns stopReason, instructionsExecuted, frame and the CPU registers. For count <= 32 each executed instruction's address is listed in pcs.
+Step CPU instructions synchronously. Returns stopReason, instructionsExecuted, frame and the CPU registers. For count <= 32 each executed instruction's address is listed in pcs. cpuType steps another CPU of the game, for example an expansion chip (NecDsp, Sa1, Gsu, Cx4, St018, or the alias chip) or the Spc; the rest of the console runs along with it.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `count` | integer |  | Instruction count (default 1) |
 | `over` | boolean |  | Step over calls (default false) |
+| `cpuType` | string |  | Optional CPU to step (default: the main CPU) |
 | `timeoutMs` | integer |  | Give up after this many milliseconds (default 10000) |
 
 #### `step_scanline`
@@ -716,7 +781,7 @@ Write a 16-bit little-endian word. Returns {memoryType, address, value, hex, rea
 
 #### `list_memory_types`
 
-List every memory type of the loaded console with its size in bytes. The names can be used as the type of read_memory, write_memory, dump_memory, snapshot_memory and others.
+List every memory type of the loaded console with its size in bytes and the CPU it belongs to. The names can be used as the type of read_memory, write_memory, dump_memory, snapshot_memory and others. Expansion chip memories appear when the game has one, for example dspProgramRom/dspDataRom/dspDataRam (DSP-1..4), sa1InternalRam, gsuWorkRam, cx4DataRam. Note: the alias dsp means the SPC sound DSP registers (spcDspRegisters).
 
 _No parameters._
 
@@ -855,21 +920,24 @@ Resolve a debugger label. Returns {label, address, hex, memoryType, cpuAddress, 
 
 #### `get_emulator_state`
 
-Get CPU/PPU/timing state snapshot.
+Get CPU/PPU/timing state snapshot. Without cpuType: the main CPU, plus coprocessors {cpuType: registers} for the SPC and any expansion chip (NecDsp for DSP-1..4/ST010/ST011, Sa1, Gsu, Cx4, St018). With cpuType: that CPU's registers (alias chip = the game's expansion chip).
 
-_No parameters._
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `cpuType` | string |  | Optional CPU type (default: the main CPU) |
 
 #### `set_cpu_state`
 
-Patch CPU and/or PPU registers.
+Patch CPU and/or PPU registers: state = {cpu: {...}, ppu: {...}} with field names as get_emulator_state returns them. cpuType selects the CPU to patch (for example NecDsp or Sa1; ppu only applies to the main CPU).
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `state` | object | yes | Partial cpu/ppu state object |
+| `cpuType` | string |  | Optional CPU type (default: the main CPU) |
 
 #### `set_breakpoints`
 
-Replace the active breakpoints. Each item: {callbackType: read|write|exec (or kinds:[..]), startAddress, endAddress?, memType?, condition?, action?, maxLogged?, name?}. action=break (default) halts emulation; the condition is a native Mesen debugger expression (for example "value == 0x55" or "(value & 0x0200) != 0"). action=count and action=log never halt: hits are counted (and for log recorded with the registers, up to maxLogged, default 1000) by a hidden Lua callback; for these the condition is translated to Lua and supports value, oldvalue, address, pc (24-bit on SNES), a, x, y, sp, d, k, dbr, ps, frame, [addr] byte and {addr} word reads, && || ! != == < > <= >= & | ^ << >> + - * / %. Use get_breakpoint_hits to read counts and logged hits.
+Replace the active breakpoints. Each item: {callbackType: read|write|exec (or kinds:[..]), startAddress, endAddress?, memType?, cpuType?, condition?, action?, maxLogged?, name?}. The breakpoint watches cpuType when given (for example NecDsp, Sa1, Gsu, Cx4, St018, Spc, or the alias chip), else the CPU memType belongs to (dspProgramRom / necDspMemory = the DSP chip, spcRam = the SPC), else the main CPU; to catch the SA-1 or Super FX running code from the cartridge ROM use cpuType with memType snesPrgRom or cpuDebug. Hits of other CPUs carry cpuType and, for log rows, pc plus regs (every numeric register of that CPU). action=break (default) halts emulation; the condition is a native Mesen debugger expression (for example "value == 0x55" or "(value & 0x0200) != 0"). action=count and action=log never halt: hits are counted (and for log recorded with the registers, up to maxLogged, default 1000) by a hidden Lua callback; for these the condition is translated to Lua and supports value, oldvalue, address, pc (24-bit on SNES), a, x, y, sp, d, k, dbr, ps, frame, [addr] byte and {addr} word reads, && || ! != == < > <= >= & | ^ << >> + - * / %. Use get_breakpoint_hits to read counts and logged hits.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
