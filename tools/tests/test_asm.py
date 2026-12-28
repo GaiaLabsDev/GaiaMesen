@@ -202,3 +202,124 @@ def test_get_run_facts(test_game, gaia_root):
     assert o["differ"] == 1                   # offset 3 (SEP #$30) ran with M=1, the override says M=0
     assert o["differList"][0]["prgOffset"] == 3
     assert o["notRun"] == 0                   # 40000 is outside the range
+
+
+# -- dma_census recipe -------------------------------------------------------------------------------------------------
+
+DMA_PROGRAM = """SEP #$30
+LDA #$01
+STA $2105
+LDA #$20
+STA $2107
+LDA #$01
+STA $210B
+LDA #$80
+STA $2115
+STZ $2116
+LDA #$10
+STA $2117
+LDA #$01
+STA $4300
+LDA #$18
+STA $4301
+STZ $4302
+LDA #$80
+STA $4303
+STZ $4304
+STZ $4305
+LDA #$02
+STA $4306
+LDA #$01
+STA $420B
+STZ $2116
+LDA #$20
+STA $2117
+STZ $4302
+LDA #$80
+STA $4303
+LDA #$40
+STA $4305
+STZ $4306
+LDA #$01
+STA $420B
+STZ $2121
+STZ $4300
+LDA #$22
+STA $4301
+STZ $4302
+LDA #$80
+STA $4303
+LDA #$20
+STA $4305
+LDA #$01
+STA $420B
+BRA $037A"""
+
+
+def test_dma_census_classifies_vram_cgram_transfers(test_game):
+    # BG mode 1, BG1 map at word $2000, BG1 tiles at word $1000. Three DMAs from ROM $00:8000:
+    # 512 bytes to VRAM $1000 (BG1 4bpp tiles), 64 bytes to VRAM $2000 (BG1 tilemap), 32 bytes to CGRAM.
+    a = test_game.call("assemble", address=0x0300, code=DMA_PROGRAM, write=True)
+    assert a["errors"] == [] and a["size"] == 124       # the last BRA loops on itself at $037A
+    test_game.call("set_cpu_state", state={"cpu": {"PC": 0x0300, "K": 0}})
+    r = test_game.call("run_recipe", name="dma_census", frames=2)["result"]
+    assert r["transfers"] == 3 and r["distinct"] == 3 and r["hdma"] == []
+    by = {e["class"]: e for e in r["events"]}
+    assert set(by) == {"bgTiles", "tilemap", "palette"}
+    tiles = by["bgTiles"]
+    assert tiles["detail"].startswith("BG1") and "4bpp" in tiles["detail"]
+    assert tiles["vramWord"] == "1000" and tiles["size"] == 512 and tiles["port"] == "$2118"
+    assert tiles["source"] == {"cpu": "00:8000", "prgOffset": 0}
+    # OBSEL is 0, so sprite tiles also sit at word $0000-$1FFF: listed, but BG tiles wins.
+    assert tiles["alsoMatches"] == ["spriteTiles: sprite tiles, 4bpp"]
+    assert by["tilemap"]["vramWord"] == "2000" and by["tilemap"]["detail"] == "BG1 tilemap (mode 1)"
+    assert by["palette"]["size"] == 32 and by["palette"]["count"] == 1
+
+
+# -- get_addressing_stats ----------------------------------------------------------------------------------------------
+
+RECORD_PROGRAM = """REP #$10
+SEP #$20
+LDY #$0002
+LDA ($20),Y
+INY
+LDA [$22],Y
+LDX #$0100
+LDA $04,X
+STA $0006,X
+REP #$20
+LDA $0008,X
+STA $7E2000
+BRA $811D"""
+
+
+def test_get_addressing_stats(test_game, gaia_root):
+    test_game.call("load_gaia_db", root=str(gaia_root))
+    # Put a routine that reads a record through X and two pointers through Y at ROM offset $100, then run it.
+    a = test_game.call("assemble", address=0x8100, code=RECORD_PROGRAM, write=True)
+    assert a["errors"] == [] and a["memoryType"] == "SnesPrgRom"
+    test_game.call("advance_frame", frames=2)
+    test_game.call("set_cpu_state", state={"cpu": {"PC": 0x8100, "K": 0}})
+    test_game.call("advance_frame", frames=1)
+    r = test_game.call("get_addressing_stats", start=0, end=0x200)
+    assert r["byMode"]["(dp),Y"] == 1 and r["byMode"]["[dp],Y"] == 1 and r["byMode"]["long"] == 1
+
+    variables = {(v["mode"], v["operand"]): v for v in r["variables"]["list"]}
+    counter = variables[("direct", "$10")]                # INC $10 in the NMI handler
+    assert counter["name"] == "frameCounter" and counter["readModifyWrites"] == 1 and counter["widths"] == [1]
+    assert variables[("absolute", "$4016")]["writes"] == 2 and variables[("absolute", "$4016")]["reads"] == 1
+    assert variables[("long", "$7E2000")]["widths"] == [2] and variables[("long", "$7E2000")]["routines"] == ["code_000100"]
+
+    fields = {f["offset"]: f for f in r["recordFields"][0]["fields"]}
+    assert r["recordFields"][0]["index"] == "X"
+    assert fields[4]["reads"] == 1 and fields[4]["widths"] == [1]          # LDA $04,X (8-bit A)
+    assert fields[6]["writes"] == 1                                        # STA $0006,X
+    assert fields[8]["widths"] == [2]                                      # LDA $0008,X after REP #$20
+    assert fields[0x10]["routines"] == ["ResetVector"]                     # the reset code's STZ $10,X, by its map name
+
+    pointers = {(p["mode"], p["pointer"]): p for p in r["pointers"]["list"]}
+    assert [f["y"] for f in pointers[("(dp),Y", "$20")]["fields"]] == [2]   # LDY #$0002
+    assert [f["y"] for f in pointers[("[dp],Y", "$22")]["fields"]] == [3]   # then INY
+
+    only = test_game.call("get_addressing_stats", start=0, end=0x200, modes=["pointers"])
+    assert "variables" not in only and only["pointers"]["count"] == 2

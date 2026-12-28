@@ -6,7 +6,7 @@
 > servers on the same machine side by side (see [Running several hosts](#running-several-hosts-per-agent-isolation)).
 > Releases: `GaiaMesen-MCP-<version>-<rid>.zip` on the [GaiaMesen releases page](https://github.com/GaiaLabsDev/GaiaMesen/releases) (each zip holds a `gaiamesen-mcp` folder). The examples below use `gaiamesen-mcp` as the server and folder name; any name works.
 
-A [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server that lets an AI client drive the Mesen emulator and its debugger. It runs headless, talks JSON-RPC over stdio, and exposes 118 tools: load ROMs, step the CPU, read and write memory, set breakpoints, trace execution, take screenshots, record and replay input, and run Lua scripts, all with frame-exact, scriptable control.
+A [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server that lets an AI client drive the Mesen emulator and its debugger. It runs headless, talks JSON-RPC over stdio, and exposes 119 tools: load ROMs, step the CPU, read and write memory, set breakpoints, trace execution, take screenshots, record and replay input, and run Lua scripts, all with frame-exact, scriptable control.
 
 GaiaMesen is a fork of [MesenCE](https://github.com/nesdev-org/MesenCE), the community edition of [Mesen2](https://github.com/SourMesen/Mesen2): it keeps the emulator and its desktop UI unchanged and adds the server on top. The server is a regular **.NET 10** application (`dotnet MesenMcpHost.dll`); the server needs no installer and opens no window.
 
@@ -349,7 +349,10 @@ The core emulates every SNES expansion chip. The ones with a processor of their 
 - **`load_gaia_db`** imports a game of a gaia-games checkout as labels: `names/*.json` (ROM offset to name), `mnemonics.json` (RAM and register names), `notes/<region>/comments` and, with `notes: true`, the part notes. The game and region are found by the loaded ROM's SHA-1; the folder is `root`, `GAIA_GAMES_DIR`, or the working directory (the gaia docs start the server in gaia-games). After it, breakpoints, call stacks, traces and the tools above use the map's names.
 - **`get_gaia_asm`** returns the routine around an address from the extract (`local/<game>/extracted/<region>`, or `GAIA_LOCAL` from `.env.local`), exactly as gaia-kit wrote it, with the file's defines. It says when the place is not in the extract (still `Binary`, or not extracted), and when the extract is older than the map (`npm run extract <game> <region>`).
 - **`get_run_facts`** compares a ROM range of the code/data log (this run, plus any `load_cdl`) with the map: the M/X each executed instruction ran with against `overrides.json` (agree, differ, not run), the places where the logged M/X differs from what the instruction before leaves (after a call or a fall-through: override candidates), and the entry points and jump targets the log saw with their names. The log ORs every run together, so an instruction that ran both 8-bit and 16-bit reads as 8-bit. These are candidates: the map is never written.
-- **Tests.** `tools/tests/test_asm.py` covers all six tools on the generated test ROM and a small fake gaia-games folder.
+- **`get_addressing_stats`** (65816) shows how the code that ran addresses memory, as material for structs and tables. It walks the instructions of the code/data log in a ROM range (default the whole ROM), with the M/X they ran with, and groups every memory operand by mode: `variables` (direct, absolute and long operands, with the places that read, write or read-modify-write them, the width in bytes, the routines and the RAM name), `indexed` (`,X` / `,Y` operands), `recordFields` (the indexed operands below `$100` per index register: the usual sign of a record whose address is in X or Y, so the offsets are its fields) and `pointers` (`(dp)`, `(dp),Y`, `[dp]`, `[dp],Y`, `(dp,X)`, `(sr,S),Y`), each with the fields read through it by the Y offset that an `LDY #imm`, `INY` or `DEY` just before gives. Counts are places in the code, not run-time hits. Direct page names assume D = 0; a routine that points D at a record makes its direct operands fields of that record.
+- **Tests.** `tools/tests/test_asm.py` covers all seven tools on the generated test ROM and a small fake gaia-games folder.
+
+**What DMA moves (recipe `dma_census`).** `run_recipe {name: "dma_census", frames: 600}` logs every DMA while the game runs and says what it carries: BG tiles (with the bpp of that layer in the current BG mode), a BG tilemap (with `linearTilemapShare`, the share of entries that count up one by one: near 1 means a bitmap-like layout), sprite tiles, mode 7 map or tiles (by port, or both when interleaved), palette, OAM, WRAM or another register. Each transfer gives the channel, VRAM word address and size, the source as a CPU address plus a `prgOffset` or `wram` offset, and the first source bytes (`sample`). A transfer is classified with the PPU registers when it starts and again at the end of that frame (games often fill VRAM in forced blank before they point a layer at it); when several uses match the same VRAM (sprite tiles at the same place as BG tiles, say) the rest are in `alsoMatches`. Repeats are counted, not listed again, and HDMA channel setups are listed under `hdma`. Arguments: `maxEvents` (400), `sample` (16 bytes), `vramOnly`.
 
 ## Breakpoints and conditions
 
@@ -395,7 +398,7 @@ A power cycle builds a new debugger, so scripts loaded earlier (and Lua-backed `
 - `tas_kit`: TAS helpers (`tas.play`, `tas.lag`, `tas.series`, `tas.rng`, `tas.mask`, `tas.buttons`, `tas.movieInput`, `tas.frame`); see "TAS tooling".
 - `iog_kit` (Illusion of Gaia): `iog.warp{scene, x, y, facing, scroll, flags, quick, ...}` (`quick = true` writes only `sceneNext`, keeps the scene's default spawn and ignores x/y; a scene other than the default without x/y uses it automatically; it also works from the title screen after about 450 frames; the result has `inputLocked` (`$065A != 0`) and `bannerShown`, waits up to `unlockWait` extra frames (default 60) for the joypad, and returns `ok: false, reason: "input_locked"` if it is still locked), `iog.setEventFlag/getEventFlag`, `iog.state()`.
 
-`list_recipes` and `run_recipe {name, args?, frames?}` run ready-made scripts from every lib folder: `warp`, `census_pc`, `exec_coverage`, `tas_title_skip`, `tas_rng_scan` plus your own. In a recipe the Lua table `args` holds the arguments. `run_until` takes `includes` as a top-level argument too.
+`list_recipes` and `run_recipe {name, args?, frames?}` run ready-made scripts from every lib folder: `warp`, `census_pc`, `exec_coverage`, `dma_census`, `tas_title_skip`, `tas_rng_scan` plus your own. In a recipe the Lua table `args` holds the arguments. `run_until` takes `includes` as a top-level argument too.
 
 ## TAS tooling
 
@@ -557,7 +560,7 @@ More detail: [MCP_TOOLS_CONTRACT.md](MCP_TOOLS_CONTRACT.md) (behaviour of each e
 ## Tool Reference
 
 <!-- MCP-API:BEGIN -->
-_118 tools, generated from the server's `tools/list` by `tools/gen_api_docs.py`. Every tool also accepts the optional `slot` argument (see Conventions)._
+_119 tools, generated from the server's `tools/list` by `tools/gen_api_docs.py`. Every tool also accepts the optional `slot` argument (see Conventions)._
 
 | Category | Tools |
 |---|---|
@@ -567,7 +570,7 @@ _118 tools, generated from the server's `tools/list` by `tools/gen_api_docs.py`.
 | [Memory](#memory) | [`read_memory`](#read_memory), [`write_memory`](#write_memory), [`read_word`](#read_word), [`write_word`](#write_word), [`list_memory_types`](#list_memory_types), [`dump_memory`](#dump_memory), [`snapshot_memory`](#snapshot_memory), [`diff_snapshots`](#diff_snapshots), [`list_snapshots`](#list_snapshots), [`delete_snapshot`](#delete_snapshot), [`get_prg_rom_offset`](#get_prg_rom_offset), [`get_chr_rom_offset`](#get_chr_rom_offset), [`get_access_summary`](#get_access_summary), [`reset_access_counters`](#reset_access_counters) |
 | [Labels and addresses](#labels-and-addresses) | [`load_labels`](#load_labels), [`list_labels`](#list_labels), [`resolve_address`](#resolve_address), [`resolve_addresses`](#resolve_addresses), [`get_label_address`](#get_label_address) |
 | [Debugger](#debugger) | [`get_emulator_state`](#get_emulator_state), [`set_cpu_state`](#set_cpu_state), [`set_breakpoints`](#set_breakpoints), [`clear_breakpoints`](#clear_breakpoints), [`get_breakpoint_hits`](#get_breakpoint_hits), [`get_callstack`](#get_callstack), [`get_disassembly`](#get_disassembly), [`get_execution_trace`](#get_execution_trace), [`start_trace`](#start_trace), [`stop_trace`](#stop_trace), [`trace_between`](#trace_between), [`get_profiler_data`](#get_profiler_data) |
-| [Disassembly, assembly and the GaiaLabs map](#disassembly-assembly-and-the-gaialabs-map) | [`disassemble`](#disassemble), [`trace_code`](#trace_code), [`assemble`](#assemble), [`load_gaia_db`](#load_gaia_db), [`get_gaia_asm`](#get_gaia_asm), [`get_run_facts`](#get_run_facts) |
+| [Disassembly, assembly and the GaiaLabs map](#disassembly-assembly-and-the-gaialabs-map) | [`disassemble`](#disassemble), [`trace_code`](#trace_code), [`assemble`](#assemble), [`load_gaia_db`](#load_gaia_db), [`get_gaia_asm`](#get_gaia_asm), [`get_run_facts`](#get_run_facts), [`get_addressing_stats`](#get_addressing_stats) |
 | [Code/data log (CDL)](#codedata-log-cdl) | [`get_cdl_data`](#get_cdl_data), [`get_cdl_statistics`](#get_cdl_statistics), [`reset_cdl`](#reset_cdl), [`save_cdl`](#save_cdl), [`load_cdl`](#load_cdl) |
 | [Video and PPU](#video-and-ppu) | [`take_screenshot`](#take_screenshot), [`get_ppu_state`](#get_ppu_state), [`get_dma_state`](#get_dma_state), [`get_oam`](#get_oam), [`get_tilemap_info`](#get_tilemap_info), [`get_tilemap_size`](#get_tilemap_size), [`get_palette_info`](#get_palette_info) |
 | [Input](#input) | [`get_input`](#get_input), [`set_input`](#set_input), [`clear_input`](#clear_input), [`play_input`](#play_input), [`record_input`](#record_input), [`play_input_file`](#play_input_file) |
@@ -1141,6 +1144,19 @@ The documented asm of the gaia extract (local/<game>/extracted/<region>) at an a
 | `root` | string |  | gaia-games folder |
 | `game` | string |  | Game id |
 | `region` | string |  | Region |
+
+#### `get_addressing_stats`
+
+65816: how the code that ran addresses memory, for building structs and tables. Walks the instructions the code/data log saw run (this session, plus any load_cdl), with the M/X they ran with, and groups every memory operand by mode: variables (direct, absolute, long: the places that read, write or read-modify-write it, width in bytes, routines, RAM name); indexed (,X / ,Y: per operand; recordFields gathers the operands below $100 per index register, the usual sign of a record whose address is in X or Y); pointers ((dp), (dp),Y, [dp], [dp],Y, (dp,X)) with the fields read through them, by the Y offset an LDY #imm / INY / DEY before it gives (y null = not known). Direct page operands assume D = 0 for names; absolute ones below $8000 the WRAM mirror, above it the program bank (ROM tables get a prgOffset). Range: start/end ROM offsets (end exclusive), a bank, or the whole ROM (default).
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `start` | any |  | Start ROM offset (number or "0x...") |
+| `end` | any |  | End ROM offset, exclusive |
+| `bank` | string |  | A 64 KB ROM bank in hex (00-3F), instead of start/end |
+| `modes` | array<string> |  | Only these lists: variables, indexed, recordFields, pointers (default all) |
+| `minCount` | integer |  | Leave out entries used at fewer places (default 1) |
+| `max` | integer |  | Rows per list (default 200, max 5000) |
 
 ### Code/data log (CDL)
 

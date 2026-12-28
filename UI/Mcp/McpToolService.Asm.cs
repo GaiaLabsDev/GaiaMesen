@@ -104,6 +104,7 @@ namespace Mesen.Mcp
 				), ToolAssemble);
 
 			AddGaiaTools(tools);
+			AddAddressingTools(tools);
 		}
 
 		// ---------------------------------------------------------------------------------------------
