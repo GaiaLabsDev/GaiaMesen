@@ -155,6 +155,27 @@ struct CodeLineData
 	char Comment[1000];
 };
 
+//GaiaMesen: one instruction decoded at a chosen CPU state, without the disassembly cache
+//(used by the MCP disassemble / trace_code tools to read code that has not run).
+struct StaticInstructionData
+{
+	int32_t CpuAddress;
+	AddressInfo AbsoluteAddress;
+	uint8_t OpSize;
+	uint8_t FlagsIn;
+	uint8_t FlagsOut;
+	uint8_t FlagsFromCache;
+	uint8_t IsJumpToSub;
+	uint8_t IsReturn;
+	uint8_t IsJump;
+	uint8_t IsUnconditionalJump;
+	uint8_t CanDisassembleNextOp;
+	uint8_t AddrMode;
+	int32_t OperandAddress;
+	uint8_t ByteCode[8];
+	char Text[1000];
+};
+
 enum class TilemapDisplayMode
 {
 	Default,

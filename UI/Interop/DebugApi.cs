@@ -73,6 +73,20 @@ namespace Mesen.Interop
 			return result;
 		}
 
+		[DllImport(DllPath, EntryPoint = "DisassembleStatic")][return: MarshalAs(UnmanagedType.I1)] private static extern bool DisassembleStaticWrapper(CpuType type, UInt32 cpuAddress, byte cpuFlags, [MarshalAs(UnmanagedType.I1)] bool useCachedFlags, ref InteropStaticInstructionData output);
+		/// <summary>
+		/// GaiaMesen: decodes one instruction at a CPU address with the given CPU flags (65816: P bits M=0x20, X=0x10),
+		/// without touching the debugger's disassembly cache. useCachedFlags: when the address has run, use the flags it ran with.
+		/// </summary>
+		public static StaticInstructionData? DisassembleStatic(CpuType type, UInt32 cpuAddress, byte cpuFlags, bool useCachedFlags)
+		{
+			InteropStaticInstructionData data = new InteropStaticInstructionData() { ByteCode = new byte[8], Text = new byte[1000] };
+			if(!DebugApi.DisassembleStaticWrapper(type, cpuAddress, cpuFlags, useCachedFlags, ref data)) {
+				return null;
+			}
+			return new StaticInstructionData(data);
+		}
+
 		[DllImport(DllPath)] public static extern int GetDisassemblyRowAddress(CpuType type, UInt32 address, int rowOffset);
 		[DllImport(DllPath)] public static extern int SearchDisassembly(CpuType type, [MarshalAs(UnmanagedType.LPUTF8Str)] string searchString, int startAddress, DisassemblySearchOptions options);
 
@@ -698,6 +712,68 @@ namespace Mesen.Interop
 		public UInt32 ReadCounter;
 		public UInt32 WriteCounter;
 		public UInt32 ExecCounter;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	public struct InteropStaticInstructionData
+	{
+		public Int32 CpuAddress;
+		public AddressInfo AbsoluteAddress;
+		public byte OpSize;
+		public byte FlagsIn;
+		public byte FlagsOut;
+		public byte FlagsFromCache;
+		public byte IsJumpToSub;
+		public byte IsReturn;
+		public byte IsJump;
+		public byte IsUnconditionalJump;
+		public byte CanDisassembleNextOp;
+		public byte AddrMode;
+		public Int32 OperandAddress;
+		[MarshalAs(UnmanagedType.ByValArray, SizeConst = 8)]
+		public byte[] ByteCode;
+		[MarshalAs(UnmanagedType.ByValArray, SizeConst = 1000)]
+		public byte[] Text;
+	}
+
+	public class StaticInstructionData
+	{
+		public int CpuAddress { get; }
+		public AddressInfo AbsoluteAddress { get; }
+		public int OpSize { get; }
+		public byte FlagsIn { get; }
+		public byte FlagsOut { get; }
+		public bool FlagsFromCache { get; }
+		public bool IsJumpToSub { get; }
+		public bool IsReturn { get; }
+		public bool IsJump { get; }
+		public bool IsUnconditionalJump { get; }
+		public bool CanDisassembleNextOp { get; }
+		/// <summary>SNES / SA-1 only: the core's SnesAddrMode value, else 0xFF.</summary>
+		public byte AddrMode { get; }
+		/// <summary>SNES / SA-1 only: the operand value, with relative branches resolved to their 24-bit target; -1 when there is none.</summary>
+		public int OperandAddress { get; }
+		public byte[] ByteCode { get; }
+		public string Text { get; }
+
+		public StaticInstructionData(InteropStaticInstructionData data)
+		{
+			CpuAddress = data.CpuAddress;
+			AbsoluteAddress = data.AbsoluteAddress;
+			OpSize = data.OpSize;
+			FlagsIn = data.FlagsIn;
+			FlagsOut = data.FlagsOut;
+			FlagsFromCache = data.FlagsFromCache != 0;
+			IsJumpToSub = data.IsJumpToSub != 0;
+			IsReturn = data.IsReturn != 0;
+			IsJump = data.IsJump != 0;
+			IsUnconditionalJump = data.IsUnconditionalJump != 0;
+			CanDisassembleNextOp = data.CanDisassembleNextOp != 0;
+			AddrMode = data.AddrMode;
+			OperandAddress = data.OperandAddress;
+			ByteCode = data.ByteCode.Take(Math.Clamp((int)data.OpSize, 0, 8)).ToArray();
+			Text = Utf8Utilities.GetStringFromArray(data.Text).TrimEnd();
+		}
 	}
 
 	public struct AddressInfo

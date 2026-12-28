@@ -97,6 +97,11 @@ extern "C"
 		return WithDebugger(uint32_t, GetDisassembler()->GetDisassemblyRowAddress(type, address, rowOffset));
 	}
 
+	DllExport bool __stdcall DisassembleStatic(CpuType type, uint32_t cpuAddress, uint8_t cpuFlags, bool useCachedFlags, StaticInstructionData& output)
+	{
+		return WithDebugger(bool, GetDisassembler()->DisassembleStatic(type, cpuAddress, cpuFlags, useCachedFlags, output));
+	}
+
 	DllExport int32_t __stdcall SearchDisassembly(CpuType type, const char* searchString, int32_t startPosition, DisassemblySearchOptions options)
 	{
 		return WithDebugger(int32_t, GetDisassemblySearch()->SearchDisassembly(type, searchString, startPosition, options));
