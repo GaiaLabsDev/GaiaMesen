@@ -1,0 +1,6 @@
+# Only what this service needs; link to the GaiaLabs project with `supabase link --project-ref <ref>`.
+project_id = "gaiamesen-gmap-ingest"
+
+[functions.gmap-ingest]
+# Players send bundles without an account: the function checks every upload itself (size, files, ROM, rate).
+verify_jwt = false

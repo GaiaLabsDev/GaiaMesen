@@ -38,6 +38,8 @@ CATEGORIES = [
         "get_profiler_data"]),
     ("Disassembly, assembly and the GaiaLabs map", [
         "disassemble", "trace_code", "assemble", "load_gaia_db", "get_gaia_asm", "get_run_facts", "get_addressing_stats"]),
+    ("Playthrough mapping", [
+        "mapping_session", "load_mapping_bundle", "get_segment_facts", "merge_mapping_bundles", "get_naming_candidates"]),
     ("Code/data log (CDL)", [
         "get_cdl_data", "get_cdl_statistics", "reset_cdl", "save_cdl", "load_cdl"]),
     ("Video and PPU", [

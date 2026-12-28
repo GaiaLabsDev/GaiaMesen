@@ -354,6 +354,18 @@ The core emulates every SNES expansion chip. The ones with a processor of their 
 
 **What DMA moves (recipe `dma_census`).** `run_recipe {name: "dma_census", frames: 600}` logs every DMA while the game runs and says what it carries: BG tiles (with the bpp of that layer in the current BG mode), a BG tilemap (with `linearTilemapShare`, the share of entries that count up one by one: near 1 means a bitmap-like layout), sprite tiles, mode 7 map or tiles (by port, or both when interleaved), palette, OAM, WRAM or another register. Each transfer gives the channel, VRAM word address and size, the source as a CPU address plus a `prgOffset` or `wram` offset, and the first source bytes (`sample`). A transfer is classified with the PPU registers when it starts and again at the end of that frame (games often fill VRAM in forced blank before they point a layer at it); when several uses match the same VRAM (sprite tiles at the same place as BG tiles, say) the rest are in `alsoMatches`. Repeats are counted, not listed again, and HDMA channel setups are listed under `hdma`. Arguments: `maxEvents` (400), `sample` (16 bytes), `vramOnly`.
 
+## Playthrough mapping
+
+Players help map a game by playing it. While a SNES game that has a **mapping pack** runs, GaiaMesen records what the play reached and writes it to a **mapping bundle** (`.gmap`) when the game closes. The bundle holds offsets, flags and counts only: no ROM bytes, no screenshots, no save states. The same recorder runs in the desktop app (on by default) and in the server (`mapping_session`), so agents and players produce one kind of evidence.
+
+- **Packs.** A pack is `games/<game>/regions/<region>/mapping.json` in gaia-games (schema `schema/v1/mapping.schema.json`). It names the work RAM values that mark the moment of play (`segments`, such as the scene and the menu), changes worth a note (`events`, such as HP down or an item gained) and RAM ranges to keep at the end of each segment (`watches`). The desktop app takes the pack from a local gaia-games checkout (the **gaia-games folder** preference or `GAIA_GAMES_DIR`), else downloads the published one (`mapping/index.json` on gaia-games `main`, refreshed at most every 12 hours). A game without a pack is not recorded.
+- **Segments.** The session is cut where a segment variable keeps a new value for `settleFrames`, at a state load and at a reset. Each segment has the bytes first run (`newCode`) and first read (`newData`) in it (first-seen order, from the core), the routines it called with call counts, the work RAM it read and wrote with counts, the pack's watches at its end, BRK/COP/STP/WDM-like suspects and code run over data, and its `taint`: `cheats`, `memoryWrite`, `debugger` (debugger windows or the MCP wrote memory or changed state), `suspect`, `logRestarted`. A state load starts a segment with the work RAM hash and whether cheats were on, so state-heavy play still counts.
+- **Bundle files.** `manifest.json` (session, ROM SHA-1/CRC32/size, game, region, pack version, counts), `session.cdl` (CDLv2 of this session only), `segments.json`, `events.jsonl`, `dma.jsonl` (each DMA source/target/size class, as the `dma_census` recipe classifies it), `indirect.jsonl` (`JMP`/`JSR`/`JML` through a pointer: site, table, target, M/X, count) and `suspects.jsonl`. A reader refuses any other file.
+- **Where bundles go.** With a gaia-games checkout: `local/<game>/sessions/` (git-ignored). Otherwise the app's `Mapping/Sessions/<game>/` folder. Sessions shorter than 30 seconds are dropped. When **send bundles** is on, a copy waits in `Mapping/Outbox` until the ingest service takes it (`services/gmap-ingest`, a Supabase function; `GAIAMESEN_INGEST_URL` and `GAIAMESEN_INGEST_KEY` override the endpoint).
+- **Opt out.** Settings > Preferences > Advanced > Playthrough mapping: record, send and download packs are separate switches. The first recorded game shows a one-time notice with a link to the GaiaLabs page; answering No turns recording off. Netplay and movie playback are never recorded.
+- **Tools.** `mapping_session {action: start|stop|status}` records in the server; `load_mapping_bundle` merges a bundle's log into the current one; `get_segment_facts` lists a bundle's segments with names from the loaded labels; `merge_mapping_bundles` sums bundles (coverage per bank, bytes run by 2+ sessions) and can write one CDLv2; `get_naming_candidates` proposes names: routines and RAM used almost only under one value of a segment variable (share ≥ 0.95), and the routines that ran just before each event. In gaia-kit, `trace` and `census` take a `.gmap` (less what tainted segments reached first) and `bundles --help-wanted` lists the Code parts nothing ran yet.
+- **Tests.** `tools/tests/test_mapping.py` records the generated mapping test ROM (a scene variable, a pointer-table call and a DMA every frame) and checks the bundle, its segments, indirect calls, DMA classes, state loads, memory-write taint and the bundle tools.
+
 ## Breakpoints and conditions
 
 `set_breakpoints` takes a list of `{callbackType (read|write|exec, comma list), startAddress, endAddress, memType, condition, action, maxLogged, name}`.
@@ -560,7 +572,7 @@ More detail: [MCP_TOOLS_CONTRACT.md](MCP_TOOLS_CONTRACT.md) (behaviour of each e
 ## Tool Reference
 
 <!-- MCP-API:BEGIN -->
-_119 tools, generated from the server's `tools/list` by `tools/gen_api_docs.py`. Every tool also accepts the optional `slot` argument (see Conventions)._
+_124 tools, generated from the server's `tools/list` by `tools/gen_api_docs.py`. Every tool also accepts the optional `slot` argument (see Conventions)._
 
 | Category | Tools |
 |---|---|
@@ -571,6 +583,7 @@ _119 tools, generated from the server's `tools/list` by `tools/gen_api_docs.py`.
 | [Labels and addresses](#labels-and-addresses) | [`load_labels`](#load_labels), [`list_labels`](#list_labels), [`resolve_address`](#resolve_address), [`resolve_addresses`](#resolve_addresses), [`get_label_address`](#get_label_address) |
 | [Debugger](#debugger) | [`get_emulator_state`](#get_emulator_state), [`set_cpu_state`](#set_cpu_state), [`set_breakpoints`](#set_breakpoints), [`clear_breakpoints`](#clear_breakpoints), [`get_breakpoint_hits`](#get_breakpoint_hits), [`get_callstack`](#get_callstack), [`get_disassembly`](#get_disassembly), [`get_execution_trace`](#get_execution_trace), [`start_trace`](#start_trace), [`stop_trace`](#stop_trace), [`trace_between`](#trace_between), [`get_profiler_data`](#get_profiler_data) |
 | [Disassembly, assembly and the GaiaLabs map](#disassembly-assembly-and-the-gaialabs-map) | [`disassemble`](#disassemble), [`trace_code`](#trace_code), [`assemble`](#assemble), [`load_gaia_db`](#load_gaia_db), [`get_gaia_asm`](#get_gaia_asm), [`get_run_facts`](#get_run_facts), [`get_addressing_stats`](#get_addressing_stats) |
+| [Playthrough mapping](#playthrough-mapping) | [`mapping_session`](#mapping_session), [`load_mapping_bundle`](#load_mapping_bundle), [`get_segment_facts`](#get_segment_facts), [`merge_mapping_bundles`](#merge_mapping_bundles), [`get_naming_candidates`](#get_naming_candidates) |
 | [Code/data log (CDL)](#codedata-log-cdl) | [`get_cdl_data`](#get_cdl_data), [`get_cdl_statistics`](#get_cdl_statistics), [`reset_cdl`](#reset_cdl), [`save_cdl`](#save_cdl), [`load_cdl`](#load_cdl) |
 | [Video and PPU](#video-and-ppu) | [`take_screenshot`](#take_screenshot), [`get_ppu_state`](#get_ppu_state), [`get_dma_state`](#get_dma_state), [`get_oam`](#get_oam), [`get_tilemap_info`](#get_tilemap_info), [`get_tilemap_size`](#get_tilemap_size), [`get_palette_info`](#get_palette_info) |
 | [Input](#input) | [`get_input`](#get_input), [`set_input`](#set_input), [`clear_input`](#clear_input), [`play_input`](#play_input), [`record_input`](#record_input), [`play_input_file`](#play_input_file) |
@@ -1157,6 +1170,64 @@ The documented asm of the gaia extract (local/<game>/extracted/<region>) at an a
 | `modes` | array<string> |  | Only these lists: variables, indexed, recordFields, pointers (default all) |
 | `minCount` | integer |  | Leave out entries used at fewer places (default 1) |
 | `max` | integer |  | Rows per list (default 200, max 5000) |
+
+### Playthrough mapping
+
+#### `mapping_session`
+
+Playthrough mapping, as the desktop app records it for players: start a session (the code/data log starts empty; the log from before is merged back at the end), play or drive the game, then stop to get a .gmap bundle. The run is cut into segments when a segment variable of the game's mapping pack changes (gaia-games games/<game>/regions/<region>/mapping.json), on save state loads and on resets; each segment keeps the code and data first seen in it, the routines that ran with call counts, the WRAM it read and wrote, and the pack's watched RAM. The bundle also has pack events, DMA/HDMA classes, indirect jumps with their pointer tables, and BRK/STP/WDM hits. Offsets and counts only: never ROM bytes. action: start | stop | status. stop writes the bundle to path, else <gaia-games>/local/<game>/sessions/, else the results folder. Memory written through MCP tools marks the segment (taint memoryWrite).
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `action` | string | yes | start, stop or status |
+| `root` | string |  | gaia-games folder, to find the game's pack (default: as load_gaia_db) |
+| `pack` | string |  | A mapping.json to use instead of the game's own (for writing a pack) |
+| `path` | string |  | stop: where to write the .gmap |
+
+#### `load_mapping_bundle`
+
+Read a .gmap bundle (a playthrough recording, from a player or mapping_session): checks it is for the loaded ROM (sha1) and holds only bundle files, loads its code/data log (merge: true ORs it into the current log, false replaces it) and returns the manifest, the counts and one line per segment (label, cause, frames, taint, new code bytes, routines). Then use get_segment_facts, get_run_facts or get_addressing_stats.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | .gmap file |
+| `merge` | boolean |  | OR the bundle's log into the current one (default true) |
+| `loadCdl` | boolean |  | Load the log at all (default true) |
+
+#### `get_segment_facts`
+
+What one segment of a bundle shows: the code and data first seen in it (ranges), the routines that ran with their call counts and names (load_gaia_db first for names), the WRAM it wrote and read (with RAM names), the pack events, the DMA transfers that started in it, and why it may be tainted. Give segment (index) or label (all segments whose label contains it).
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `path` | string |  | .gmap file (default: the last one loaded or recorded) |
+| `segment` | integer |  | Segment index |
+| `label` | string |  | Segments whose label contains this text |
+| `max` | integer |  | Rows per list (default 100, max 2000) |
+
+#### `merge_mapping_bundles`
+
+Merge bundles of the same ROM (a folder of .gmap files, or paths): the code/data logs of their clean segments are ORed (tainted segments' first-seen bytes are left out unless includeTainted), and coverage is counted per 64 KB bank with how many independent sessions ran each byte (1 = a hint, 2+ = support). Writes the merged CDLv2 log to out (gaia-kit trace and census read it) and with load: true loads it. Bundles of another ROM are listed and skipped.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `folder` | string |  | Folder of .gmap files |
+| `paths` | array<string> |  | Bundle files |
+| `includeTainted` | boolean |  | Keep bytes first seen in tainted segments (default false) |
+| `out` | string |  | Write the merged .cdl here |
+| `load` | boolean |  | Load the merged log into the core (default false) |
+
+#### `get_naming_candidates`
+
+Naming candidates from bundles: routines and WRAM addresses that only ever ran (or were written) under one value of a segment variable, or around one pack event, across all clean segments of the given bundles. Each comes with the evidence (segments, sessions, calls). Routines and RAM that already have a name (load_gaia_db) are left out unless named: true. Candidates only: an agent proposes, review decides.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `folder` | string |  | Folder of .gmap files |
+| `paths` | array<string> |  | Bundle files |
+| `variable` | string |  | Segment variable id to group by (default: the first in the bundles' labels) |
+| `named` | boolean |  | Also list what already has a name (default false) |
+| `max` | integer |  | Rows per list (default 100, max 2000) |
 
 ### Code/data log (CDL)
 
