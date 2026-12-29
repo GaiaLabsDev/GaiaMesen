@@ -18,12 +18,16 @@ on:
         description: "Build and test linux-x64 only, and upload nothing"
         type: boolean
         default: false
+      only:
+        description: "'macos' builds only the macOS hosts, 'other' the Windows and Linux ones; empty follows the rules above"
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: mcp-${{ inputs.quick && 'quick' || 'full' }}-${{ github.ref }}
+  group: mcp-${{ inputs.quick && 'quick' || 'full' }}-${{ inputs.only || 'all' }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/tags/') }}
 
 env:
@@ -43,6 +47,7 @@ jobs:
         env:
           WITH_MACOS: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) }}
           QUICK: ${{ inputs.quick == true }}
+          ONLY: ${{ inputs.only }}
         run: |
           if [ "$QUICK" = "true" ]; then
             echo 'matrix={"include":[{"rid":"linux-x64","os":"ubuntu-22.04","lib":"MesenCore.so"}]}' >> "$GITHUB_OUTPUT"
@@ -51,9 +56,12 @@ jobs:
           entries='{"rid":"win-x64","os":"windows-2025-vs2026","lib":"MesenCore.dll"},
             {"rid":"linux-x64","os":"ubuntu-22.04","lib":"MesenCore.so"},
             {"rid":"linux-arm64","os":"ubuntu-22.04-arm","lib":"MesenCore.so"}'
-          if [ "$WITH_MACOS" = "true" ]; then
-            entries="$entries"',{"rid":"osx-arm64","os":"macos-15","lib":"MesenCore.dylib","timeout":45},
-              {"rid":"osx-x64","os":"macos-15-intel","lib":"MesenCore.dylib","timeout":90}'
+          macos='{"rid":"osx-arm64","os":"macos-15","lib":"MesenCore.dylib","timeout":45},
+            {"rid":"osx-x64","os":"macos-15-intel","lib":"MesenCore.dylib","timeout":90}'
+          if [ "$ONLY" = "macos" ]; then
+            entries="$macos"
+          elif [ "$ONLY" != "other" ] && [ "$WITH_MACOS" = "true" ]; then
+            entries="$entries,$macos"
           fi
           echo "matrix={\"include\":[$(echo "$entries" | tr -d '\n ')]}" >> "$GITHUB_OUTPUT"
 
@@ -100,12 +108,31 @@ jobs:
         shell: pwsh
         run: msbuild Mesen.sln -nologo -m -p:Configuration=Release -p:Platform=x64 -t:InteropDLL
 
+      # Quick builds only check that the code builds and passes the tests: they reuse compiled objects from earlier
+      # runs and skip LTO. The builds that are uploaded or released are always compiled from scratch, with LTO.
+      - name: Cache compiled objects (quick builds)
+        if: inputs.quick
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ccache
+          key: ccache-mcp-quick-${{ github.sha }}
+          restore-keys: ccache-mcp-quick-
+
       - name: Build native core (Linux)
         if: runner.os == 'Linux'
+        env:
+          QUICK: ${{ inputs.quick == true }}
         run: |
           sudo apt-get update -qy
           sudo apt-get install -qy clang libsdl2-dev
-          make core -j$(nproc) LTO=true STATICLINK=true SYSTEM_LIBEVDEV=false
+          if [ "$QUICK" = "true" ]; then
+            sudo apt-get install -qy ccache
+            export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=500M
+            make core -j$(nproc) CC="ccache clang" CXX="ccache clang++" LTO=false STATICLINK=true SYSTEM_LIBEVDEV=false
+            ccache --show-stats
+          else
+            make core -j$(nproc) LTO=true STATICLINK=true SYSTEM_LIBEVDEV=false
+          fi
           mkdir -p bin/${{ matrix.rid }}/Release
           cp InteropDLL/obj.${{ matrix.rid }}/${{ matrix.lib }} bin/${{ matrix.rid }}/Release/
 
