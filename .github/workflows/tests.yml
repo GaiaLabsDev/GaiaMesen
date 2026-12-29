@@ -1,10 +1,9 @@
 name: Run tests
 
-# The MesenTests suite needs a full Windows build, so it runs only when master changes (and on manual runs).
+# The MesenTests suite needs a full Windows build, so it runs for releases (release.yml calls it) and by hand only.
 on:
-  push:
-    branches: [master]
   workflow_dispatch:
+  workflow_call:
 
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
@@ -12,7 +11,6 @@ env:
 
 jobs:
   windows:
-    if: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository) }}
     strategy:
       matrix:
         platform: [

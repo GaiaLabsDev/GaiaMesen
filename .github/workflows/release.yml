@@ -97,7 +97,6 @@ jobs:
     if: needs.version.outputs.publish == 'true'
     uses: ./.github/workflows/build.yml
     with:
-      release: true
       only: other
     secrets: inherit
 
@@ -106,7 +105,6 @@ jobs:
     if: needs.version.outputs.publish == 'true'
     uses: ./.github/workflows/mcp.yml
     with:
-      release: true
       only: other
 
   desktop-macos:
@@ -114,7 +112,6 @@ jobs:
     if: needs.version.outputs.publish == 'true'
     uses: ./.github/workflows/build.yml
     with:
-      release: true
       only: macos
     secrets: inherit
 
@@ -123,11 +120,15 @@ jobs:
     if: needs.version.outputs.publish == 'true'
     uses: ./.github/workflows/mcp.yml
     with:
-      release: true
       only: macos
 
+  tests:
+    needs: version
+    if: needs.version.outputs.publish == 'true'
+    uses: ./.github/workflows/tests.yml
+
   release:
-    needs: [version, desktop, mcp]
+    needs: [version, desktop, mcp, tests]
     runs-on: ubuntu-latest
     permissions:
       contents: write
