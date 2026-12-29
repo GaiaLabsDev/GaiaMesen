@@ -100,12 +100,31 @@ jobs:
         shell: pwsh
         run: msbuild Mesen.sln -nologo -m -p:Configuration=Release -p:Platform=x64 -t:InteropDLL
 
+      # Quick builds only check that the code builds and passes the tests: they reuse compiled objects from earlier
+      # runs and skip LTO. The builds that are uploaded or released are always compiled from scratch, with LTO.
+      - name: Cache compiled objects (quick builds)
+        if: inputs.quick
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ccache
+          key: ccache-mcp-quick-${{ github.sha }}
+          restore-keys: ccache-mcp-quick-
+
       - name: Build native core (Linux)
         if: runner.os == 'Linux'
+        env:
+          QUICK: ${{ inputs.quick == true }}
         run: |
           sudo apt-get update -qy
           sudo apt-get install -qy clang libsdl2-dev
-          make core -j$(nproc) LTO=true STATICLINK=true SYSTEM_LIBEVDEV=false
+          if [ "$QUICK" = "true" ]; then
+            sudo apt-get install -qy ccache
+            export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=500M
+            make core -j$(nproc) CC="ccache clang" CXX="ccache clang++" LTO=false STATICLINK=true SYSTEM_LIBEVDEV=false
+            ccache --show-stats
+          else
+            make core -j$(nproc) LTO=true STATICLINK=true SYSTEM_LIBEVDEV=false
+          fi
           mkdir -p bin/${{ matrix.rid }}/Release
           cp InteropDLL/obj.${{ matrix.rid }}/${{ matrix.lib }} bin/${{ matrix.rid }}/Release/
 
