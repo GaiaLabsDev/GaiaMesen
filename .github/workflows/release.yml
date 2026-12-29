@@ -19,7 +19,7 @@ name: Release
 #
 # macOS runners are slow to pick up jobs, so macOS does not hold the release back: it is published with the Windows and
 # Linux assets first, and the macOS assets (with SHA256SUMS-macos.txt) are added to it when they are built. If a macOS
-# job fails, use "Re-run failed jobs" on the run; the published release is not affected.
+# job fails, the files of the other macOS jobs are still added; use "Re-run failed jobs" on the run for the rest.
 
 on:
   push:
@@ -186,6 +186,8 @@ jobs:
 
   release-macos:
     needs: [version, release, desktop-macos, mcp-macos]
+    # Also when a macOS job failed: the files of the others are added, and "Re-run failed jobs" adds the rest
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
