@@ -122,6 +122,10 @@ jobs:
       - name: Name the assets
         run: python3 tools/release_assets.py artifacts "$VERSION" release && cat release/SHA256SUMS.txt
 
+      # The GaiaLabs site reads this from releases/latest/download/version.json to list new versions and post them to Discord
+      - name: Write version.json
+        run: printf '{"version":"%s","builtAt":"%s"}\n' "$VERSION" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > release/version.json
+
       - name: Release notes
         run: |
           cat > notes.md <<EOF

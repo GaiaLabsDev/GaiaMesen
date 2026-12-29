@@ -267,7 +267,7 @@ A tag with a suffix (`v0.7.0-rc1`) makes a prerelease. **Actions > Release > Run
 
 1. `version`: checks that the commit is on master and that the tag matches `mcp-version.txt` (fails early otherwise).
 2. `desktop` and `mcp`: call `build.yml` and `mcp.yml` (`workflow_call`), so a release builds exactly what CI builds, every macOS build included (branch pushes skip Intel macOS, and the MCP server skips Apple Silicon too; tag pushes and manual runs build both). The MCP job also runs the smoke test and the ROM-free pytest suite. Master pushes still run those two workflows on their own; tag pushes run them only through the release.
-3. `release`: names the Windows and Linux assets with `tools/release_assets.py`, writes `SHA256SUMS.txt` and runs `gh release create` with generated notes.
+3. `release`: names the Windows and Linux assets with `tools/release_assets.py`, writes `SHA256SUMS.txt` and `version.json` (from which the GaiaLabs site lists the version and posts it to Discord, with the text of `CHANGELOG.md` on `master`) and runs `gh release create` with generated notes.
 4. `desktop-macos`, `mcp-macos` and `release-macos`: macOS builds run alongside and do not hold the release back. When they are done, `release-macos` adds their assets and `SHA256SUMS-macos.txt` to the release. If one fails, use **Re-run failed jobs**. Only `release` and `release-macos` have `contents: write`.
 
 **Assets.**
