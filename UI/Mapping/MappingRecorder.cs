@@ -121,6 +121,8 @@ namespace Mesen.Mapping
 		public Func<bool>? CheatsActive { get; set; }
 		/// <summary>Returns true while something other than the game may be writing memory (open debug windows, MCP writes).</summary>
 		public Func<bool>? ExternalWritesPossible { get; set; }
+		/// <summary>Returns true while a user Lua script is loaded (the MCP host): it may write memory each frame.</summary>
+		public Func<bool>? ScriptsActive { get; set; }
 
 		public MappingRecorder(MappingPack pack, MappingRomInfo rom, string recorderKind)
 		{
@@ -192,6 +194,9 @@ namespace Mesen.Mapping
 				}
 				if(ExternalWritesPossible?.Invoke() == true) {
 					_segmentTaint.Add("debugger");
+				}
+				if(ScriptsActive?.Invoke() == true) {
+					_segmentTaint.Add("script");
 				}
 
 				MappingDmaEvent[] dma = DebugApi.TakeMappingDmaEvents(out uint dropped);

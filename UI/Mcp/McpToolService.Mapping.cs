@@ -34,7 +34,9 @@ namespace Mesen.Mcp
 				"action: start | stop | status. stop writes the bundle to path, else <gaia-games>/local/<game>/sessions/, else the results folder. " +
 				"Without a pack the session is cut every intervalFrames, and the manifest lists variableCandidates: work RAM bytes that changed rarely and " +
 				"mostly around loads (new code or large DMA), the likely scene or mode variables for a new pack. " +
-				"Memory written through MCP tools marks the segment (taint memoryWrite).",
+				"Outside changes mark the segment, and merges leave marked segments out: memory written through MCP tools (taint memoryWrite), " +
+				"a Lua script loaded or run (load_script, run_script, run_recipe, a lua condition of run_until, self_test; taint script, and every later segment while it stays loaded) " +
+				"and set_cpu_state (taint cpuState). Unload scripts (list_scripts, unload_script) before a clean recording.",
 				ObjectSchema(
 					("action", StringSchema("start, stop or status"), true),
 					("root", StringSchema("gaia-games folder, to find the game's pack (default: as load_gaia_db)"), false),
@@ -117,6 +119,36 @@ namespace Mesen.Mcp
 			_mappingRecorder?.Taint("memoryWrite");
 		}
 
+		//Scripts the server loads itself that only read: screenshots, Lua breakpoints (their conditions are translated
+		//expressions, the callbacks return nothing) and the emu function list. Every other script may write memory or state.
+		private static readonly HashSet<string> ReadOnlyScriptNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "__shot", BpScriptName, "__caps" };
+
+		//True while a script that may write is loaded; read by the recorder on the emulation thread each frame.
+		private volatile bool _writingScriptLoaded;
+
+		private static bool ScriptMayWrite(string name) => !ReadOnlyScriptNames.Contains(name);
+
+		/// <summary>A script was loaded: its main chunk has already run, so the current segment is marked now; while it stays
+		/// loaded every segment it runs in is marked too (ScriptsActive, checked each frame).</summary>
+		private void MappingNoteScriptLoaded(string name)
+		{
+			if(ScriptMayWrite(name)) {
+				_writingScriptLoaded = true;
+				_mappingRecorder?.Taint("script");
+			}
+		}
+
+		/// <summary>Called after each tool call, on the thread that loads and unloads scripts.</summary>
+		private void MappingRefreshScriptState()
+		{
+			_writingScriptLoaded = _scriptIds.Keys.Any(ScriptMayWrite);
+		}
+
+		private void MappingNoteCpuStateWrite()
+		{
+			_mappingRecorder?.Taint("cpuState");
+		}
+
 		private McpToolResult ToolMappingSession(JsonElement args)
 		{
 			string action = GetRequiredString(args, "action").Trim().ToLowerInvariant();
@@ -150,7 +182,9 @@ namespace Mesen.Mcp
 					MappingRecorder recorder = new MappingRecorder(pack, rom, "mcp") {
 						IntervalFrames = Math.Clamp(GetOptionalInt(args, "intervalFrames") ?? 18000, 60, 1 << 24),
 						LoadNewCode = Math.Max(1, GetOptionalInt(args, "loadNewCode") ?? 64),
-						LoadDmaBytes = Math.Max(1, GetOptionalInt(args, "loadDmaBytes") ?? 8192)
+						LoadDmaBytes = Math.Max(1, GetOptionalInt(args, "loadDmaBytes") ?? 8192),
+						//The host is headless (no debug windows, no cheat list): its outside writes are the tools and scripts
+						ScriptsActive = () => _writingScriptLoaded
 					};
 					recorder.Start();
 					_mappingRecorder = recorder;
