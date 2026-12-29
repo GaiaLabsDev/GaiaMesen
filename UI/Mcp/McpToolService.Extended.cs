@@ -919,6 +919,7 @@ namespace Mesen.Mcp
 			}
 
 			string source = BuildScriptSource(code, withPrelude, includes);
+			MappingNoteScriptLoaded(name);
 			int id = DebugApi.LoadScript(name, Program.OriginalFolder, source, -1);
 			if(id < 0) {
 				throw new InvalidOperationException("Failed to load script.");

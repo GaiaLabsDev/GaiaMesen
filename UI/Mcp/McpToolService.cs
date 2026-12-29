@@ -146,6 +146,7 @@ namespace Mesen.Mcp
 				return McpToolResult.Text($"Error: {ex.Message}", true);
 			} finally {
 				_loadingSlot = null;
+				MappingRefreshScriptState();
 				_toolLock.Release();
 			}
 		}
@@ -525,6 +526,7 @@ namespace Mesen.Mcp
 
 			CpuType primary = GetPrimaryCpuType();
 			CpuType cpu = ResolveCpuType(GetOptionalString(args, "cpuType")) ?? primary;
+			MappingNoteCpuStateWrite();
 			if(TryGetProperty(statePatch, "cpu", out JsonElement cpuPatch) && cpuPatch.ValueKind == JsonValueKind.Object) {
 				ApplyCpuPatch(cpu, cpuPatch);
 			}

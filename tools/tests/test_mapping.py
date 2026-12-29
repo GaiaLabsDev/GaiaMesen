@@ -119,6 +119,32 @@ def test_state_load_and_memory_writes_start_and_mark_segments(mapping_game):
     assert "memoryWrite" in segments[-1]["taint"], segments[-1]
 
 
+def test_scripts_and_cpu_state_mark_segments(mapping_game):
+    """A loaded script marks the segment it was loaded in and every later one while it stays loaded (also in a new
+    session); after unload_script a session is clean again. set_cpu_state marks its segment with cpuState."""
+    m = mapping_game
+    m.call("mapping_session", action="start", intervalFrames=60)
+    m.call("advance_frame", frames=70)
+    m.call("load_script", name="warp", code="emu.write(0x100, 1, emu.memType.snesWorkRam)")
+    m.call("advance_frame", frames=130)
+    out = m.call("mapping_session", action="stop", path=str(m.tmp / "script.gmap"))
+    taints = [s["taint"] for s in out["segments"]]
+    assert taints[0] == [] and all("script" in t for t in taints[1:]) and len(taints) >= 3, taints
+
+    m.call("mapping_session", action="start", intervalFrames=60)
+    m.call("advance_frame", frames=70)
+    out = m.call("mapping_session", action="stop", path=str(m.tmp / "still.gmap"))
+    assert all("script" in s["taint"] for s in out["segments"]), out["segments"]
+
+    m.call("unload_script", name="warp")
+    m.call("mapping_session", action="start", intervalFrames=60)
+    m.call("advance_frame", frames=70)
+    m.call("set_cpu_state", state={"cpu": {"x": 0x12}})
+    m.call("advance_frame", frames=70)
+    out = m.call("mapping_session", action="stop", path=str(m.tmp / "cpu.gmap"))
+    taints = [s["taint"] for s in out["segments"]]
+    assert taints[0] == [] and taints[1] == ["cpuState"] and taints[2] == [], taints
+
 def test_bundle_tools(mapping_game):
     m = mapping_game
     out = record(m, frames=300)
