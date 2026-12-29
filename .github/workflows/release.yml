@@ -1,8 +1,12 @@
 name: Release
 
-# One GitHub release per version tag, with the desktop emulator and the headless MCP server of the same commit:
+# One GitHub release per version tag, with the desktop emulator and the headless MCP server of the same commit.
 #
-#   git tag v0.7.0 && git push origin v0.7.0          (v0.7.0-rc1 and other suffixes make a prerelease)
+# Merging a new version number in mcp-version.txt into master releases it: the run builds, then creates the tag together
+# with the release. A version that already has its tag is left alone. A tag can still be pushed by hand, which is also
+# how to make a prerelease (v0.7.0-rc1 and other suffixes):
+#
+#   git tag v0.7.0-rc1 && git push origin v0.7.0-rc1
 #
 # The tag's version (without the "v" and any "-suffix") must equal mcp-version.txt, which is the version the MCP
 # server reports (serverInfo.version / get_capabilities.serverVersion, in Mesen.dll and MesenMcpHost). The emulator
@@ -19,6 +23,8 @@ name: Release
 
 on:
   push:
+    branches: [master]
+    paths: [mcp-version.txt]   # not evaluated for tag pushes
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -40,6 +46,7 @@ jobs:
       tag: ${{ steps.v.outputs.tag }}
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
+      publish: ${{ steps.v.outputs.publish }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -55,8 +62,16 @@ jobs:
 
       - id: v
         env:
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          TAG: ${{ github.event.inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
         run: |
+          publish=true
+          if [ -z "$TAG" ]; then   # a push to master that changed mcp-version.txt
+            TAG="v$(tr -d '[:space:]' < mcp-version.txt)"
+            if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+              echo "::notice::$TAG exists already, so there is nothing to release"
+              publish=false
+            fi
+          fi
           if ! [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::tag '$TAG' must look like v1.2.3 or v1.2.3-rc1"
             exit 1
@@ -73,33 +88,42 @@ jobs:
             echo "tag=$TAG"
             echo "version=${TAG#v}"
             echo "prerelease=$prerelease"
+            echo "publish=$publish"
           } >> "$GITHUB_OUTPUT"
           echo "Release $TAG (prerelease: $prerelease)"
 
   desktop:
     needs: version
+    if: needs.version.outputs.publish == 'true'
     uses: ./.github/workflows/build.yml
     with:
+      release: true
       only: other
     secrets: inherit
 
   mcp:
     needs: version
+    if: needs.version.outputs.publish == 'true'
     uses: ./.github/workflows/mcp.yml
     with:
+      release: true
       only: other
 
   desktop-macos:
     needs: version
+    if: needs.version.outputs.publish == 'true'
     uses: ./.github/workflows/build.yml
     with:
+      release: true
       only: macos
     secrets: inherit
 
   mcp-macos:
     needs: version
+    if: needs.version.outputs.publish == 'true'
     uses: ./.github/workflows/mcp.yml
     with:
+      release: true
       only: macos
 
   release:
@@ -153,8 +177,10 @@ jobs:
           [ "$PRERELEASE" = "true" ] && args+=(--prerelease)
           if [ "$MANUAL" = "true" ]; then
             args+=(--draft --target "$GITHUB_SHA")
-          else
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
             args+=(--verify-tag)
+          else
+            args+=(--target "$GITHUB_SHA")   # creates the tag
           fi
           gh release create "$TAG" release/* "${args[@]}"
 

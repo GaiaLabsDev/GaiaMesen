@@ -254,16 +254,14 @@ GaiaMesen ships one release per version tag: the desktop emulator and the headle
 **Cut a release.**
 
 ```text
-(edit mcp-version.txt if the version changes, commit, merge into master, push)
-git tag v0.7.0
-git push origin v0.7.0
+(raise mcp-version.txt, add the version to CHANGELOG.md, commit, merge into master)
 ```
 
 A tag with a suffix (`v0.7.0-rc1`) makes a prerelease. **Actions > Release > Run workflow** with a tag builds the same thing into a draft release (on the commit it runs on; publishing the draft creates the tag). Releases are made from master only: a tag or manual run on a commit that is not on master fails in the first job.
 
 **What CI runs.** Pushes to master run the full build: `build.yml` (desktop, every platform but Intel macOS), `mcp.yml` (MCP server for Windows and Linux, no macOS, with the smoke test and the ROM-free pytest suite), `tests.yml` (the MesenTests suite on Windows) and both format checks. Pushes to any other branch (such as `dev`) and pull requests run only `validate.yml`: the clang-format and dotnet format checks, and `mcp.yml` in quick mode, which builds the C++ core, the UI and the MCP server on linux-x64 and runs the smoke test and the ROM-free pytest suite, without uploading anything; it reuses compiled C++ objects from earlier runs and skips LTO. A pull request from a branch of this repository is checked by that branch's push run, not a second time. Every workflow can also be started by hand from the Actions tab.
 
-**What runs.** `.github/workflows/release.yml`, on a `v*` tag push or a manual run:
+**What runs.** `.github/workflows/release.yml`, when a push to master changes `mcp-version.txt` (the tag is then created with the release, and a version that has its tag already is skipped), on a `v*` tag push, or on a manual run:
 
 1. `version`: checks that the commit is on master and that the tag matches `mcp-version.txt` (fails early otherwise).
 2. `desktop` and `mcp`: call `build.yml` and `mcp.yml` (`workflow_call`), so a release builds exactly what CI builds, every macOS build included (branch pushes skip Intel macOS, and the MCP server skips Apple Silicon too; tag pushes and manual runs build both). The MCP job also runs the smoke test and the ROM-free pytest suite. Master pushes still run those two workflows on their own; tag pushes run them only through the release.

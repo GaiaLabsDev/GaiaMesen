@@ -10,6 +10,10 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      release:
+        description: "Set by release.yml: build every platform, as a tag push does"
+        type: boolean
+        default: false
       only:
         description: "'macos' builds only the macOS jobs, 'other' everything else; empty builds all"
         type: string
@@ -190,7 +194,7 @@ jobs:
       matrix:
         compiler: [clang_aot]
         # Intel (macos-15-intel) only on manual runs and tag pushes; Apple Silicon always
-        platform: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '[{"os":"macos-15-intel","arch":"x64"},{"os":"macos-15","arch":"arm64"}]' || '[{"os":"macos-15","arch":"arm64"}]') }}
+        platform: ${{ fromJSON((inputs.release == true || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '[{"os":"macos-15-intel","arch":"x64"},{"os":"macos-15","arch":"arm64"}]' || '[{"os":"macos-15","arch":"arm64"}]') }}
         include:
           - compiler: clang_aot
             make_flags: "USE_AOT=true"

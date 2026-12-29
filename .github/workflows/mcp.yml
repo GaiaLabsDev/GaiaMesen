@@ -14,6 +14,10 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      release:
+        description: "Set by release.yml: build every platform, as a tag push does"
+        type: boolean
+        default: false
       quick:
         description: "Build and test linux-x64 only, and upload nothing"
         type: boolean
@@ -45,7 +49,7 @@ jobs:
     steps:
       - id: matrix
         env:
-          WITH_MACOS: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) }}
+          WITH_MACOS: ${{ (inputs.release == true || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) }}
           QUICK: ${{ inputs.quick == true }}
           ONLY: ${{ inputs.only }}
         run: |
