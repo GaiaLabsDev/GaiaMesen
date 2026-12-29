@@ -1,6 +1,9 @@
 """Turn the build artifacts of a release run into the GitHub release assets.
 
-    python tools/release_assets.py <artifacts-dir> <version> <out-dir>
+    python tools/release_assets.py <artifacts-dir> <version> <out-dir> [macos]
+
+Without "macos" the assets are the Windows and Linux ones, with it the macOS ones: the release publishes the first set
+without waiting for the second.
 
 <artifacts-dir> holds one folder per artifact, named as the build workflows upload them (actions/download-artifact
 without merge-multiple). Each wanted artifact becomes one asset with a stable name:
@@ -8,7 +11,7 @@ without merge-multiple). Each wanted artifact becomes one asset with a stable na
     GaiaMesen-<version>-<platform>.zip / .AppImage    the desktop emulator (build.yml)
     GaiaMesen-MCP-<version>-<rid>.zip                 the headless MCP server (mcp.yml)
 
-plus SHA256SUMS.txt. A wanted artifact that is missing fails the script; other artifacts (the JIT Linux and macOS
+plus SHA256SUMS.txt (SHA256SUMS-macos.txt for macOS). A wanted artifact that is missing fails the script; other artifacts (the JIT Linux and macOS
 builds) are listed and left out.
 """
 import hashlib
@@ -63,15 +66,19 @@ def only_file(folder):
 
 
 def main(argv):
-    if len(argv) != 4:
+    if len(argv) not in (4, 5) or (len(argv) == 5 and argv[4] != "macos"):
         print(__doc__, file=sys.stderr)
         return 2
-    src, version, out = argv[1:]
+    src, version, out = argv[1:4]
+    macos = len(argv) == 5
     os.makedirs(out, exist_ok=True)
     present = {d for d in os.listdir(src) if os.path.isdir(os.path.join(src, d))}
     wanted = dict((name, (f"GaiaMesen-{version}-{asset}", how)) for name, (asset, how) in DESKTOP.items())
     for rid in MCP_RIDS:
         wanted[f"gaiamesen-mcp-{rid}"] = (f"GaiaMesen-MCP-{version}-{rid}.zip", "copy")
+
+    # macOS artifacts are "Mesen (macOS - ...)" and "gaiamesen-mcp-osx-..."
+    wanted = {name: value for name, value in wanted.items() if ("macOS" in name or "-osx-" in name) == macos}
 
     missing = sorted(set(wanted) - present)
     if missing:
@@ -95,7 +102,7 @@ def main(argv):
         assets.append(asset)
         print(f"{asset}  <-  {name}")
 
-    with open(os.path.join(out, "SHA256SUMS.txt"), "w", encoding="utf-8", newline="\n") as f:
+    with open(os.path.join(out, "SHA256SUMS-macos.txt" if macos else "SHA256SUMS.txt"), "w", encoding="utf-8", newline="\n") as f:
         for asset in sorted(assets):
             h = hashlib.sha256()
             with open(os.path.join(out, asset), "rb") as a:

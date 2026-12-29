@@ -267,7 +267,8 @@ A tag with a suffix (`v0.7.0-rc1`) makes a prerelease. **Actions > Release > Run
 
 1. `version`: checks that the commit is on master and that the tag matches `mcp-version.txt` (fails early otherwise).
 2. `desktop` and `mcp`: call `build.yml` and `mcp.yml` (`workflow_call`), so a release builds exactly what CI builds, every macOS build included (branch pushes skip Intel macOS, and the MCP server skips Apple Silicon too; tag pushes and manual runs build both). The MCP job also runs the smoke test and the ROM-free pytest suite. Master pushes still run those two workflows on their own; tag pushes run them only through the release.
-3. `release` (the only job with `contents: write`): downloads every artifact, names the assets with `tools/release_assets.py`, writes `SHA256SUMS.txt` and runs `gh release create` with generated notes.
+3. `release`: names the Windows and Linux assets with `tools/release_assets.py`, writes `SHA256SUMS.txt` and runs `gh release create` with generated notes.
+4. `desktop-macos`, `mcp-macos` and `release-macos`: macOS builds run alongside and do not hold the release back. When they are done, `release-macos` adds their assets and `SHA256SUMS-macos.txt` to the release. If one fails, use **Re-run failed jobs**. Only `release` and `release-macos` have `contents: write`.
 
 **Assets.**
 
@@ -281,7 +282,7 @@ A tag with a suffix (`v0.7.0-rc1`) makes a prerelease. **Actions > Release > Run
 | `GaiaMesen-MCP-<version>-<rid>.zip` | Headless MCP server for `win-x64`, `linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64` (framework-dependent, .NET 10) |
 | `SHA256SUMS.txt` | Checksums of all of the above |
 
-The JIT Linux (gcc/clang) and macOS (clang) builds stay CI artifacts only. A missing asset fails the release job before anything is published.
+The JIT Linux (gcc/clang) and macOS (clang) builds stay CI artifacts only. A missing Windows or Linux asset fails the `release` job before anything is published; a missing macOS asset fails `release-macos` and leaves the published release without the macOS files.
 
 ## Startup flags
 

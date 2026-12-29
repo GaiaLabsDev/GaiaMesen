@@ -11,8 +11,11 @@ name: Release
 # A manual run (Actions > Release > Run workflow) builds the same assets into a draft release for the tag it is given,
 # created on the commit it runs on when the tag does not exist yet; publishing the draft creates the tag.
 #
-# Both build workflows run as called workflows (workflow_call), so the release uses exactly their jobs, and Intel macOS
-# is included (it is built on tag pushes and manual runs).
+# Both build workflows run as called workflows (workflow_call), so the release uses exactly their jobs.
+#
+# macOS runners are slow to pick up jobs, so macOS does not hold the release back: it is published with the Windows and
+# Linux assets first, and the macOS assets (with SHA256SUMS-macos.txt) are added to it when they are built. If a macOS
+# job fails, use "Re-run failed jobs" on the run; the published release is not affected.
 
 on:
   push:
@@ -76,11 +79,28 @@ jobs:
   desktop:
     needs: version
     uses: ./.github/workflows/build.yml
+    with:
+      only: other
     secrets: inherit
 
   mcp:
     needs: version
     uses: ./.github/workflows/mcp.yml
+    with:
+      only: other
+
+  desktop-macos:
+    needs: version
+    uses: ./.github/workflows/build.yml
+    with:
+      only: macos
+    secrets: inherit
+
+  mcp-macos:
+    needs: version
+    uses: ./.github/workflows/mcp.yml
+    with:
+      only: macos
 
   release:
     needs: [version, desktop, mcp]
@@ -111,13 +131,13 @@ jobs:
           |---|---|
           | Windows x64 | \`GaiaMesen-$VERSION-win-x64-aot.zip\` (no .NET needed) or \`GaiaMesen-$VERSION-win-x64.zip\` (needs the .NET 10 Desktop Runtime) |
           | Linux x64 / ARM64 | \`GaiaMesen-$VERSION-linux-x64.AppImage\`, \`GaiaMesen-$VERSION-linux-arm64.AppImage\`, or the single binary in \`GaiaMesen-$VERSION-linux-*-aot.zip\` |
-          | macOS Apple Silicon / Intel | \`GaiaMesen-$VERSION-macos-arm64.zip\`, \`GaiaMesen-$VERSION-macos-x64.zip\` |
+          | macOS Apple Silicon / Intel | \`GaiaMesen-$VERSION-macos-arm64.zip\`, \`GaiaMesen-$VERSION-macos-x64.zip\` (added after the others) |
 
           **Headless MCP server**: \`GaiaMesen-MCP-$VERSION-<rid>.zip\`, framework-dependent (needs the .NET 10 runtime; SDL2 on Linux and macOS). See MCP_README.md for setup.
 
           The macOS builds are **not signed**: right-click Mesen.app > Open the first time, or run \`xattr -dr com.apple.quarantine Mesen.app\`.
 
-          Checksums: \`SHA256SUMS.txt\`. MCP server version: $VERSION (mcp-version.txt).
+          Checksums: \`SHA256SUMS.txt\` and, for macOS, \`SHA256SUMS-macos.txt\`. MCP server version: $VERSION (mcp-version.txt).
           EOF
 
       - name: Create the release
@@ -133,3 +153,26 @@ jobs:
             args+=(--verify-tag)
           fi
           gh release create "$TAG" release/* "${args[@]}"
+
+  release-macos:
+    needs: [version, release, desktop-macos, mcp-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.version.outputs.tag }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v7
+        with:
+          path: artifacts
+
+      - name: Name the assets
+        run: python3 tools/release_assets.py artifacts "$VERSION" release macos && cat release/SHA256SUMS-macos.txt
+
+      - name: Add them to the release
+        run: gh release upload "$TAG" release/* --clobber
