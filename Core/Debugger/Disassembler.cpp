@@ -22,6 +22,7 @@
 #include "SMS/SmsTypes.h"
 #include "WS/WsTypes.h"
 #include "WS/Debugger/WsDisUtils.h"
+#include "SNES/Debugger/SnesDisUtils.h"
 #include "Shared/EmuSettings.h"
 #include "Utilities/FastString.h"
 #include "Utilities/HexUtilities.h"
@@ -760,4 +761,75 @@ int32_t Disassembler::GetDisassemblyRowAddress(CpuType cpuType, uint32_t address
 	}
 
 	return address;
+}
+
+bool Disassembler::DisassembleStatic(CpuType type, uint32_t cpuAddress, uint8_t cpuFlags, bool useCachedFlags, StaticInstructionData& out)
+{
+	memset(&out, 0, sizeof(out));
+	out.CpuAddress = (int32_t)cpuAddress;
+	out.AbsoluteAddress = { -1, MemoryType::None };
+	out.OperandAddress = -1;
+	out.AddrMode = 0xFF;
+
+	if(!_debugger->HasCpuType(type)) {
+		return false;
+	}
+
+	MemoryType memType = DebugUtilities::GetCpuMemoryType(type);
+	if(cpuAddress >= _memoryDumper->GetMemorySize(memType)) {
+		return false;
+	}
+
+	AddressInfo relAddress = { (int32_t)cpuAddress, memType };
+	AddressInfo absAddress = _console->GetAbsoluteAddress(relAddress);
+	out.AbsoluteAddress = absAddress;
+
+	uint8_t flags = cpuFlags;
+	if(useCachedFlags && absAddress.Address >= 0) {
+		if(type == CpuType::Snes || type == CpuType::Sa1) {
+			//The code/data log keeps the M/X each instruction ran with (on its first byte), also when the
+			//debugger is off and for a log loaded from a file.
+			CodeDataLogger* cdl = _debugger->GetCdlManager()->GetCodeDataLogger(absAddress.Type);
+			if(cdl && cdl->IsCode(absAddress.Address)) {
+				flags = (flags & ~(ProcFlags::IndexMode8 | ProcFlags::MemoryMode8)) | (cdl->GetFlags(absAddress.Address) & (ProcFlags::IndexMode8 | ProcFlags::MemoryMode8));
+				out.FlagsFromCache = 2;
+			}
+		}
+
+		DisassemblerSource& src = GetSource(absAddress.Type);
+		if(!out.FlagsFromCache && (uint32_t)absAddress.Address < src.Cache.size() && src.Cache[absAddress.Address].IsInitialized()) {
+			//Decoded by the debugger while the code ran (RAM code has no code/data log)
+			flags = src.Cache[absAddress.Address].GetFlags();
+			out.FlagsFromCache = 1;
+		}
+	}
+
+	DisassemblyInfo info(cpuAddress, flags, type, memType, _memoryDumper);
+	out.OpSize = info.GetOpSize();
+	out.FlagsIn = flags;
+	info.GetByteCode(out.ByteCode);
+
+	out.IsJumpToSub = info.IsJumpToSub();
+	out.IsReturn = info.IsReturnInstruction();
+	out.IsUnconditionalJump = info.IsUnconditionalJump();
+	out.IsJump = info.IsJump();
+	out.CanDisassembleNextOp = info.CanDisassembleNextOp();
+
+	uint8_t flagsOut = flags;
+	info.UpdateCpuFlags(flagsOut);
+	out.FlagsOut = flagsOut;
+
+	if(type == CpuType::Snes || type == CpuType::Sa1) {
+		out.AddrMode = (uint8_t)SnesDisUtils::OpMode[info.GetOpCode()];
+		if(out.OpSize > 1) {
+			out.OperandAddress = (int32_t)SnesDisUtils::GetOperandAddress(info, cpuAddress);
+		}
+	}
+
+	string text;
+	info.GetDisassembly(text, cpuAddress, _labelManager, _settings);
+	size_t len = std::min<size_t>(text.size(), sizeof(out.Text) - 1);
+	memcpy(out.Text, text.c_str(), len);
+	out.Text[len] = 0;
+	return true;
 }

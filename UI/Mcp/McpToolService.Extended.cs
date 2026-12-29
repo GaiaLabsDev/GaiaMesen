@@ -138,7 +138,8 @@ namespace Mesen.Mcp
 				ToolLoadRom);
 
 			AddTool(tools, "get_rom_info",
-				"Get info about the loaded ROM: path, file size, SHA-1, CRC32, SNES header (map mode, speed, title, checksum), PRG size and console timing.",
+				"Get info about the loaded ROM: path, file size, SHA-1, CRC32, SNES header (map mode, speed, title, checksum), PRG size, console timing, cpuTypes and coprocessor " +
+					"(the expansion chip with its own CPU, as get_coprocessor_info returns it; null when there is none).",
 				EmptySchema(), ToolGetRomInfo);
 
 			AddTool(tools, "save_state_file",
@@ -178,10 +179,12 @@ namespace Mesen.Mcp
 				ToolAdvanceFrame);
 
 			AddTool(tools, "step_instruction",
-				"Step CPU instructions synchronously. Returns stopReason, instructionsExecuted, frame and the CPU registers. For count <= 32 each executed instruction's address is listed in pcs.",
+				"Step CPU instructions synchronously. Returns stopReason, instructionsExecuted, frame and the CPU registers. For count <= 32 each executed instruction's address is listed in pcs. " +
+					"cpuType steps another CPU of the game, for example an expansion chip (NecDsp, Sa1, Gsu, Cx4, St018, or the alias chip) or the Spc; the rest of the console runs along with it.",
 				ObjectSchema(
 					("count", IntegerSchema("Instruction count (default 1)"), false),
 					("over", BooleanSchema("Step over calls (default false)"), false),
+					("cpuType", StringSchema("Optional CPU to step (default: the main CPU)"), false),
 					("timeoutMs", IntegerSchema("Give up after this many milliseconds (default 10000)"), false)
 				),
 				ToolStepInstruction);
@@ -308,6 +311,7 @@ namespace Mesen.Mcp
 			node["format"] = info.Format.ToString();
 			node["consoleType"] = info.ConsoleType.ToString();
 			node["cpuTypes"] = new JsonArray(info.CpuTypes.Select(c => (JsonNode?)c.ToString()).ToArray());
+			node["coprocessor"] = BuildCoprocessorNode();
 			node["timing"] = BuildTimingNode(cpu);
 			node["serverVersion"] = ServerVersion;
 			if(_startupWarning != null) {
@@ -756,7 +760,7 @@ namespace Mesen.Mcp
 			bool over = GetOptionalBool(args, "over") ?? false;
 			int timeoutMs = GetOptionalInt(args, "timeoutMs") ?? 10000;
 			StepType type = over ? StepType.StepOver : StepType.Step;
-			CpuType cpu = GetPrimaryCpuType();
+			CpuType cpu = ResolveCpuType(GetOptionalString(args, "cpuType")) ?? GetPrimaryCpuType();
 
 			StepOutcome outcome;
 			if(count <= 32) {
@@ -785,9 +789,13 @@ namespace Mesen.Mcp
 			}
 
 			if(_scriptIds.Count > 0) {
-				HarvestScriptLogs(cpu);
+				HarvestScriptLogs(GetPrimaryCpuType());
 			}
-			return StepResult(cpu, outcome);
+			JsonObject response = BuildStepResponse(cpu, outcome);
+			if(cpu != GetPrimaryCpuType()) {
+				response["cpuType"] = cpu.ToString();
+			}
+			return Json(response, outcome.StopReason == "timeout");
 		}
 
 		private JsonNode? BuildPcEntry(CpuType cpu)

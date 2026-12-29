@@ -151,7 +151,9 @@ void Emulator::Run()
 		}
 	}
 
-	_stopFlag = false;
+	//_stopFlag is cleared by InternalLoadRom before this thread starts. It is not cleared again here: that lost a Stop()
+	//called before the thread got this far, and Stop() then waited forever in join (GaiaMesen MCP: load_rom stops a game
+	//right after loading it when its firmware is missing). With the flag set the loop below does not run.
 	_isRunAheadFrame = false;
 
 	PlatformUtilities::EnableHighResolutionTimer();

@@ -27,6 +27,7 @@ class SnesAssembler;
 class SnesPpuTools;
 class PpuTools;
 class DummySnesCpu;
+class MappingLog;
 enum class MemoryOperationType;
 
 class SnesDebugger final : public IDebugger
@@ -54,6 +55,7 @@ class SnesDebugger final : public IDebugger
 	unique_ptr<SnesCpuTraceLogger> _traceLogger;
 	unique_ptr<SnesPpuTools> _ppuTools;
 	unique_ptr<DummySnesCpu> _dummyCpu;
+	unique_ptr<MappingLog> _mappingLog;
 
 	ITraceLogger* _spcTraceLogger = nullptr;
 	ITraceLogger* _dspTraceLogger = nullptr;
@@ -76,6 +78,8 @@ class SnesDebugger final : public IDebugger
 	bool IsRegister(uint32_t addr);
 	__forceinline void ProcessCallStackUpdates(AddressInfo& destAddr, uint32_t destPc, uint8_t cpuFlags, uint16_t sp);
 	__forceinline AddressInfo GetAbsoluteAddress(uint32_t addr);
+	void LogIndirectJump(uint32_t targetPc, SnesCpuState& state);
+	void LogDmaStart(uint8_t channels, bool hdma);
 
 public:
 	SnesDebugger(Debugger* debugger, CpuType cpuType);
@@ -117,6 +121,7 @@ public:
 	IAssembler* GetAssembler() override;
 	BaseEventManager* GetEventManager() override;
 	PpuTools* GetPpuTools() override;
+	MappingLog* GetMappingLog() override;
 	ISerializable* GetSerializableCpu() override;
 
 	BaseState& GetState() override;

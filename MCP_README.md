@@ -6,9 +6,9 @@
 > servers on the same machine side by side (see [Running several hosts](#running-several-hosts-per-agent-isolation)).
 > Releases: `GaiaMesen-MCP-<version>-<rid>.zip` on the [GaiaMesen releases page](https://github.com/GaiaLabsDev/GaiaMesen/releases) (each zip holds a `gaiamesen-mcp` folder). The examples below use `gaiamesen-mcp` as the server and folder name; any name works.
 
-A [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server that lets an AI client drive the [Mesen2](https://github.com/SourMesen/Mesen2) emulator and its debugger. It runs headless, talks JSON-RPC over stdio, and exposes 80 tools: load ROMs, step the CPU, read and write memory, set breakpoints, trace execution, take screenshots, record and replay input, and run Lua scripts, all with frame-exact, scriptable control.
+A [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server that lets an AI client drive the Mesen emulator and its debugger. It runs headless, talks JSON-RPC over stdio, and exposes 119 tools: load ROMs, step the CPU, read and write memory, set breakpoints, trace execution, take screenshots, record and replay input, and run Lua scripts, all with frame-exact, scriptable control.
 
-It is a fork of Mesen2 that keeps the emulation core and adds the server on top. The server is a regular **.NET 10** application (`dotnet MesenMcpHost.dll`); there is no installer and no desktop UI to open.
+GaiaMesen is a fork of [MesenCE](https://github.com/nesdev-org/MesenCE), the community edition of [Mesen2](https://github.com/SourMesen/Mesen2): it keeps the emulator and its desktop UI unchanged and adds the server on top. The server is a regular **.NET 10** application (`dotnet MesenMcpHost.dll`); the server needs no installer and opens no window.
 
 ## Features
 
@@ -22,13 +22,13 @@ It is a fork of Mesen2 that keeps the emulation core and adds the server on top.
 - **Compare:** two ROMs in two slots, replaying the same input and reporting the first divergence (useful for ROM hacks and rebuilds).
 - **Stay safe:** save states and recordings are bound to the ROM they were made with, output files are sandboxed to a results folder, and a built-in `self_test` verifies the setup.
 
-The server works with the systems Mesen2 emulates. The PPU, DMA, OAM and tilemap tools are written for the SNES, and most of the testing was done there; the memory, CPU, breakpoint, trace and scripting tools are generic.
+The server works with the systems Mesen emulates. The PPU, DMA, OAM and tilemap tools are written for the SNES, and most of the testing was done there; the memory, CPU, breakpoint, trace and scripting tools are generic.
 
 ## Quick start
 
 1. Install the [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0). On Linux and macOS also install SDL2.
 2. Download the zip for your platform from the [latest release](https://github.com/GaiaLabsDev/GaiaMesen/releases/latest) (`GaiaMesen-MCP-<version>-<rid>.zip`) and extract it to a permanent folder.
-3. Add the server to your MCP client (Cursor shown; other clients are covered [below](#4-register-the-server-with-your-mcp-client)):
+3. Add the server to your MCP client (Cursor shown; other clients are covered [below](#5-register-the-server-with-your-mcp-client)):
 
 ```json
 {
@@ -43,7 +43,7 @@ The server works with the systems Mesen2 emulates. The PPU, DMA, OAM and tilemap
 
 4. Ask the client to `load_rom` one of your ROM files, then `advance_frame` and `take_screenshot`.
 
-No ROMs are included. Use only ROMs you are entitled to use.
+No ROMs are included. Use only ROMs you are entitled to use. Games with a DSP or ST01x chip (Super Mario Kart, Pilotwings, Top Gear 3000, ...) also need a dump of the chip's firmware: see [step 3 of the installation](#3-firmware-for-expansion-chip-games).
 
 ## Installation
 
@@ -54,6 +54,7 @@ No ROMs are included. Use only ROMs you are entitled to use.
 - **Linux and macOS only:** SDL2, which the native emulation core links against even when running headless. Linux: `sudo apt install libsdl2-2.0-0` (Debian/Ubuntu) or your distribution's `SDL2` package. macOS: `brew install sdl2`. Windows needs nothing besides .NET.
 - An MCP client that can start a stdio server (Cursor, Claude Desktop, Claude Code, VS Code, Codex CLI, ...).
 - Your own ROM files. No ROMs are included.
+- For games with a DSP-1/2/3/4, ST010, ST011 or ST018 chip: a dump of that chip's firmware (see step 3). No firmware is included either.
 
 ### 2. Download
 
@@ -75,7 +76,31 @@ Per-OS steps after extracting:
 - **macOS:** remove the download quarantine flag: `xattr -dr com.apple.quarantine ~/gaiamesen-mcp`.
 - **Linux:** make sure SDL2 is installed (see Requirements). If the native libraries still fail to load, install `libfontconfig1` (needed by SkiaSharp).
 
-### 3. Check that it starts
+### 3. Firmware for expansion-chip games
+
+Most games, including SA-1, Super FX, Cx4, S-DD1 and SPC7110 games, need nothing more. Games with a NEC DSP or Seta ST01x chip run that chip's own program, which is not in the ROM: the emulator needs a dump of it, and none is included. Without it, `load_rom` fails with the code `missing_firmware`, names the file it looked for, and leaves no game loaded.
+
+| Firmware type | File name | Size | Games |
+|---|---|---|---|
+| `DSP1B` | `dsp1b.rom` | 8,192 bytes | Super Mario Kart and most other DSP-1 games |
+| `DSP1` | `dsp1.rom` | 8,192 bytes | Pilotwings |
+| `DSP2` | `dsp2.rom` | 8,192 bytes | Dungeon Master |
+| `DSP3` | `dsp3.rom` | 8,192 bytes | SD Gundam GX |
+| `DSP4` | `dsp4.rom` | 8,192 bytes | Top Gear 3000 |
+| `ST010` | `st010.rom` | 53,248 bytes | F1 ROC II |
+| `ST011` | `st011.rom` | 53,248 bytes | Hayazashi Nidan Morita Shougi |
+| `ST018` | `st018.rom` | 163,840 bytes | Hayazashi Nidan Morita Shougi 2 |
+
+The file must be a combined dump (program ROM followed by data ROM) of exactly that size; split `<name>.program.rom` + `<name>.data.rom` files also work when you place them by hand. Dump the firmware from hardware you own.
+
+There are two ways to provide it:
+
+- **Once for every agent (recommended):** put the file in the `Firmware` folder of your desktop GaiaMesen home folder (Windows: `Documents\MesenCE\Firmware`, or `Documents\Mesen2\Firmware` if you still use a Mesen 2 settings folder; Linux and macOS: `~/.config/MesenCE/Firmware`. A portable desktop install keeps its own folder, which the server does not read. `list_firmware` shows the folder the server reads as `userFirmwareDir`). The desktop UI also puts it there when it asks for the file. Each MCP host copies new files from that folder into its own instance folder before every `load_rom`, so a file added there while hosts are running is picked up on their next load.
+- **Per agent:** an agent calls `install_firmware {type: "DSP1B", sourcePath: "<path of the dump>"}`. It copies the file into that host's own instance folder only (`<instance>/Firmware`, the folder set with `--mcp-instance-dir`); it never writes to your Mesen home folder, so it does not affect other agents or the desktop UI. The size must match; a file whose SHA-256 is not the known good dump is still installed, with a warning.
+
+`list_firmware` shows every firmware file, which ones the host has, and whether each matches the known good dump. After loading, `get_rom_info.coprocessor.firmware` (or `get_coprocessor_info`) says which dump the chip runs.
+
+### 4. Check that it starts
 
 The server speaks JSON-RPC on stdin/stdout, so it simply waits for a client. This sends one `initialize` request and should print a JSON line containing `"serverInfo"`:
 
@@ -89,7 +114,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":
 
 Each server process runs in its own instance folder (a new folder under `<temp>/GaiaMesen-mcp/` unless `--mcp-instance-dir` is given) and never writes to the desktop Mesen home folder; native libraries are loaded from next to the host or from a shared read-only cache (`<temp>/GaiaMesen-mcp/.native/`). A ROM is not needed to start. Load one with the `load_rom` tool, or pass `--mcp-rom=<file>` in the client configuration.
 
-### 4. Register the server with your MCP client
+### 5. Register the server with your MCP client
 
 Every client needs the same three things: the command `dotnet`, the **absolute** path to `MesenMcpHost.dll` as the first argument, and optional [startup flags](#startup-flags). Use forward slashes in JSON on Windows. Restart the client (or reload its MCP servers) after editing a config file.
 
@@ -164,7 +189,7 @@ Optional settings for any of them: `"env": {"MESEN_MCP_DEBUG": "1"}` writes the 
 
 If the client cannot find `dotnet` (common for macOS and Linux desktop apps, which do not inherit your shell `PATH`), put the full path in `command`: the output of `which dotnet`, for example `/usr/local/share/dotnet/dotnet`, `/opt/homebrew/bin/dotnet` or `/usr/bin/dotnet`.
 
-### 5. First session
+### 6. First session
 
 Ask the client to call `load_rom` with the absolute path of a ROM, then `get_rom_info`, `advance_frame` and `take_screenshot`. When those work, the rest of the tools (see [Tool Reference](#tool-reference)) are available. The built-in `self_test` tool checks the scripting and emulation features on your machine.
 
@@ -182,11 +207,12 @@ Stop the server in your client (or quit the client) so the DLLs are not locked, 
 | Server starts but tools time out | The ROM is large or the machine slow: pass `timeoutMs` to the stepping tool, or use `turbo`. |
 | Build or update fails with "file is being used by another process" | The client still runs the old host. Stop the server first. |
 | Garbage or JSON errors on the client | Something wrote to stdout. Do not wrap the host in a script that prints; run `dotnet MesenMcpHost.dll` directly. |
+| `load_rom` fails with `missing_firmware` | The game has a DSP or ST01x chip and its firmware dump is not installed. Put the file named in the error into your Mesen `Firmware` folder or call `install_firmware` (see [Firmware](#3-firmware-for-expansion-chip-games)). |
 | Need more detail | Set `MESEN_MCP_DEBUG=1` and read the client's MCP log, or call `get_capabilities` and `self_test`. |
 
 ## Building from source
 
-Only .NET builds are supported: there are no NativeAOT or single-file builds. The server needs the C++ emulation core (`MesenCore`) compiled first, then the managed host is built on top of it. This is exactly what `.github/workflows/build.yml` does for every release.
+Only .NET builds are supported: there are no NativeAOT or single-file builds. The server needs the C++ emulation core (`MesenCore`) compiled first, then the managed host is built on top of it. This is exactly what `.github/workflows/mcp.yml` does for every release.
 
 **Prerequisites:** the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), Python 3 (for the tests), and a C++ toolchain:
 
@@ -228,17 +254,19 @@ GaiaMesen ships one release per version tag: the desktop emulator and the headle
 **Cut a release.**
 
 ```text
-(edit mcp-version.txt if the version changes, commit, push)
+(edit mcp-version.txt if the version changes, commit, merge into master, push)
 git tag v0.7.0
 git push origin v0.7.0
 ```
 
-A tag with a suffix (`v0.7.0-rc1`) makes a prerelease. **Actions > Release > Run workflow** with a tag builds the same thing into a draft release (on the commit it runs on; publishing the draft creates the tag).
+A tag with a suffix (`v0.7.0-rc1`) makes a prerelease. **Actions > Release > Run workflow** with a tag builds the same thing into a draft release (on the commit it runs on; publishing the draft creates the tag). Releases are made from master only: a tag or manual run on a commit that is not on master fails in the first job.
+
+**What CI runs.** Pushes to master run the full build: `build.yml` (desktop, every platform but Intel macOS), `mcp.yml` (MCP server, same platforms, with the smoke test and the ROM-free pytest suite), `tests.yml` (the MesenTests suite on Windows) and both format checks. Pushes to any other branch (such as `dev`) and pull requests run only `validate.yml`: the clang-format and dotnet format checks, and `mcp.yml` in quick mode, which builds the C++ core, the UI and the MCP server on linux-x64 and runs the smoke test and the ROM-free pytest suite, without uploading anything. Every workflow can also be started by hand from the Actions tab.
 
 **What runs.** `.github/workflows/release.yml`, on a `v*` tag push or a manual run:
 
-1. `version`: checks the tag against `mcp-version.txt` (fails early on a mismatch).
-2. `desktop` and `mcp`: call `build.yml` and `mcp.yml` (`workflow_call`), so a release builds exactly what CI builds, Intel macOS included (branch pushes skip Intel macOS; tag pushes and manual runs build it). The MCP job also runs the smoke test and the ROM-free pytest suite. Branch pushes still run those two workflows on their own; tag pushes run them only through the release.
+1. `version`: checks that the commit is on master and that the tag matches `mcp-version.txt` (fails early otherwise).
+2. `desktop` and `mcp`: call `build.yml` and `mcp.yml` (`workflow_call`), so a release builds exactly what CI builds, Intel macOS included (branch pushes skip Intel macOS; tag pushes and manual runs build it). The MCP job also runs the smoke test and the ROM-free pytest suite. Master pushes still run those two workflows on their own; tag pushes run them only through the release.
 3. `release` (the only job with `contents: write`): downloads every artifact, names the assets with `tools/release_assets.py`, writes `SHA256SUMS.txt` and runs `gh release create` with generated notes.
 
 **Assets.**
@@ -273,7 +301,7 @@ Several agents can each start their own server on the same machine, at the same 
 
 - **Instance folder.** Every host gets its own folder, which becomes Mesen's home folder for that process: settings, battery saves (`Saves`), save states, debugger files (CDL), `LuaScriptData`, recent games, the state files of named slots (`slots/`), temp files and, by default, the results folder. Default: `<temp>/GaiaMesen-mcp/<date>-<time>-<pid>-<random>/`; set it with `--mcp-instance-dir=<dir>` to keep or reuse one.
 - **Locking.** The instance folder is locked while its host runs (`.instance.lock`); a second host asking for the same folder exits with code 3 and a message on stderr, so two hosts can never share one by accident.
-- **The user's Mesen home folder is read only.** At start the host copies `settings.json` (a snapshot, never saved back), `Firmware/` and `Saves/` from it into the instance folder, so BIOS-dependent games and existing battery saves behave as in the desktop UI; folder overrides in those settings are ignored. `--mcp-savestateslot` / `load_rom saveStateSlot` read the slot from the instance first, then from the user's `SaveStates`.
+- **The user's Mesen home folder is read only.** At start the host copies `settings.json` (a snapshot, never saved back), `Firmware/` and `Saves/` from it into the instance folder, so BIOS-dependent games and existing battery saves behave as in the desktop UI; folder overrides in those settings are ignored. Before every `load_rom` it copies firmware files that appeared there since (files the instance already has are kept). `install_firmware` writes only to the instance's own `Firmware/`. `--mcp-savestateslot` / `load_rom saveStateSlot` read the slot from the instance first, then from the user's `SaveStates`.
 - **Explicit flags still win.** `--mcp-results-dir` and `--mcp-lib-dir` work as before. Hosts that share one `--mcp-results-dir` keep their slot states apart (they live in the instance folder); files they write with the same relative name in a shared results folder do of course overwrite each other, so give each agent its own results folder when that matters.
 - **Native libraries** are loaded from next to the host (the build copies `MesenCore` there) or from a shared, content-addressed, read-only cache under `<temp>/GaiaMesen-mcp/.native/`; nothing is copied per instance and the core is never loaded from the desktop home folder (which may hold another version).
 - **Cleanup.** An automatic instance folder is deleted when its host exits, unless results were written to its default results folder; leftover automatic folders are pruned after 3 days. An explicit `--mcp-instance-dir` is never deleted.
@@ -290,12 +318,53 @@ Several agents can each start their own server on the same machine, at the same 
 - **Errors.** Expected failures return `isError: true` with `{"error": {"code": "...", "message": "...", "details": {...}}}` (for example `rom_mismatch`, `invalid_condition`, `no_trace`). Unexpected failures return `Error: <message>` text.
 - **Stepping tools** (`advance_frame`, `step_*`, `run_script`, `run_until`, `play_input`, `trace_between`, ...) block until done, a breakpoint hits or the timeout expires and return `{stopReason, framesAdvanced, instructionsExecuted, frame, elapsedMs, framesPerSecond, cpu, break?}`. `stopReason` is `done`, `breakpoint`, `break` (BRK/STP exception), `script_done`, `condition` or `timeout`. `cpu` on SNES is `{k, pc, pc24, a, x, y, sp, d, dbr, ps, psFlags, emulationMode}`.
 - **Turbo.** `turbo: true` removes the frame limiter for the call. It defaults to on when the server runs without video and audio (about 200-370 frames per second on a desktop).
-- **Addresses.** Tools that take a CPU address accept an integer or a `"BB:AAAA"` string. Memory-type names (`snesMemory`, `snesPrgRom`, `snesWorkRam`, `snesCgRam`, `snesVideoRam`, `snesSpriteRam`, `spcRam`, ...) are listed by `list_memory_types`; the short names `cgram`, `vram`, `spcram`, `dsp`, `palette` also work.
+- **Addresses.** Tools that take a CPU address accept an integer or a `"BB:AAAA"` string. Memory-type names (`snesMemory`, `snesPrgRom`, `snesWorkRam`, `snesCgRam`, `snesVideoRam`, `snesSpriteRam`, `spcRam`, ...) are listed by `list_memory_types`; the short names `cgram`, `vram`, `spcram`, `dsp`, `palette` also work. `dsp` (also `spcdsp`) is the SPC's sound DSP; an expansion chip's memories are `dspProgramRom`, `dspDataRom`, `dspDataRam`, `sa1InternalRam`, `gsuWorkRam`, `cx4DataRam` and so on.
 - **Files.** Relative output paths (`dump_memory`, `take_screenshot`, `start_trace`, `save_cdl`, `record_input`, ...) go to the results folder. Scripts write there with `emu.mcp.writeFile(name, bytes, append?)`; names with `..`, absolute paths or drive letters are refused.
 - **States.** `save_state_file` writes a sidecar `<path>.json` with the ROM SHA-1; `load_state_file` and `load_rom` refuse a state saved for another ROM (`rom_mismatch`) unless `requireRomMatch=false`.
 - **Slots (two ROMs).** Every tool accepts an optional `slot` string. `load_rom {path, slot}` registers the ROM under that name; any other tool called with `slot` first switches to that ROM (the server saves the state and labels of the slot it leaves, and restores the other). `load_rom` with a `slot` makes that slot the active one (the slot it leaves is saved to `<results>/slots/<name>.mss`), so call `switch_slot` before reading anything that belongs to the other ROM. `list_slots`, `switch_slot` and `compare_runs` build on this.
 - **Rewind.** `rewind {seconds | frames}` uses the emulator's rewind history (granularity 30 frames), lands exactly that far back and leaves the emulator in normal mode with Lua callbacks intact. It replies `{framesRewound, frameBefore, frameAfter, jumps, forwardFrames}`; with no or too little history it refuses (`rewind_unavailable`, `rewind_insufficient_history`, both with `rewindAvailableFrames`) and restores the state unless `allowPartial` is set. For repeatable time travel prefer `save_state_file`/`load_state_file`.
 - **Events.** The server sends `notifications/mesen/event` notifications. By default: `breakpoint_hit` (halting breakpoints and exception breaks only; step completions are not events), `game_loaded`, `game_paused`, `game_resumed`, `emulation_stopped`. `subscribe_events` selects the set and adds `state_loaded`, `frame_end`, `script_log` and `error`.
+
+## Expansion chips
+
+The core emulates every SNES expansion chip. The ones with a processor of their own are separate CPU types in the tools: `NecDsp` (DSP-1/1B/2/3/4, ST010, ST011), `Sa1`, `Gsu` (Super FX), `Cx4` and `St018`. `get_rom_info.cpuTypes` lists the CPUs of the loaded game, `get_rom_info.coprocessor` (also `get_coprocessor_info`) names its chip, its CPU type, its memory types and, for DSP chips, the firmware in use. Games with a DSP or ST01x chip need a firmware dump: see [Firmware](#3-firmware-for-expansion-chip-games).
+
+- **State.** `get_emulator_state` returns the main CPU plus `coprocessors` (the SPC and the chip). `get_emulator_state {cpuType}` and `set_cpu_state {cpuType, state: {cpu: {...}}}` read and patch one chip's registers. `cpuType` accepts the enum names and the aliases `dsp`, `dsp1`, `superfx`, `sa-1` and `chip` (the loaded game's chip). A CPU the game does not have is refused with `cpu_not_present`.
+- **Stepping.** `step_instruction {cpuType, count}` steps that CPU; the rest of the console runs along with it. `get_disassembly`, `get_callstack` and `get_profiler_data` also take `cpuType`.
+- **Breakpoints.** A breakpoint watches the CPU of its `memType` (`necDspMemory` / `dspProgramRom`: the DSP; `sa1InternalRam`: the SA-1; `spcRam`: the SPC) or the CPU given with `cpuType`. The SA-1 and the Super FX run code from the cartridge ROM, so to break on them use `cpuType` with `cpuDebug` or `snesPrgRom` addresses. Count/log hits of another CPU carry `cpuType`, `pc` and `regs` (every numeric register of that CPU), and conditions use that CPU's registers.
+- **DSP addresses.** DSP program addresses are byte offsets: instruction word `n` is at `n * 3` in `necDspMemory` / `dspProgramRom` (the `PC` register counts words).
+- **Tests.** `tools/tests/test_chips.py` runs all of this in CI on generated DSP-1 and SA-1 test ROMs with a fake firmware; its `smk` tests use Super Mario Kart and the real DSP-1B dump when `GAIAMESEN_SMK_ROM` and `GAIAMESEN_FIRMWARE_DIR` are set.
+
+## Disassembly, assembly and the GaiaLabs map
+
+`get_disassembly` shows the debugger's view, which decodes only what has run. The tools below read any code on demand, so an agent needs no disassembler script of its own.
+
+- **`disassemble`** lists a range for any CPU (65816, SA-1, SPC700, DSP, Super FX, Cx4, ...). Start at `address`, `prgOffset` (decimal ROM offset as in gaia `blocks.json`, or `"0x..."`) or `label`; stop at `end`/`length`, `count` or, with `stopAtEnd`, the first return or jump. 65816: `m` and `x` give the starting sizes (`true` = 8-bit), `REP`/`SEP` change them along the way, and an instruction the code/data log has seen run is decoded with the M/X it ran with (`stateFromRun`; `useRunState: false` turns that off). `format`: `json` rows, a `text` listing, or `gaialabs`.
+- **`trace_code`** (65816 / SA-1) follows branches and jumps from one or more entries, carries M/X through `REP`, `SEP`, `PHP` and `PLP`, and returns the instructions, branch-target labels, calls (followed with `followCalls`), indirect jumps it cannot follow, M/X `conflicts` (one place reached with two states) and the ROM `ranges` reached as `{start, end}` decimal offsets, the form of a gaia part. `stopAtCop` ends a path at `COP` (Quintet games put script operands after it). It never writes the code/data log: a traced byte is a reading, not evidence that it ran.
+- **`assemble`** uses Mesen's assembler (65816, SA-1, NES, PCE, Game Boy, SMS). It returns the bytes and errors per line; `write: true` writes them into memory (ROM edits stay in memory), `replaceBytes` pads with NOPs and refuses longer code, and the reply carries the original bytes as a ready `write_memory` undo. GaiaLabs spacing (`$0010, X`) is accepted.
+- **`format: gaialabs`** prints asm in the GaiaLabs style: `Name {` blocks, `  sublabel:` lines for branch targets, `; {offset}` tags with the decimal ROM offset, `$&name` / `$@name` for 2- and 3-byte ROM references, `code_XXXXXX` (ROM offset in hex) for unnamed code, and a `!name HHHH` define for each RAM or register name. It is a static reading for code the map does not cover yet: the data bank is not followed (absolute operands below `$2000` are taken as WRAM, `$2000-$7FFF` as registers, the rest as the program bank) and direct page operands stay numbers.
+
+**The GaiaLabs map.** gaia-kit stays the one source of the documented asm; the server reads it rather than rendering it again.
+
+- **`load_gaia_db`** imports a game of a gaia-games checkout as labels: `names/*.json` (ROM offset to name), `mnemonics.json` (RAM and register names), `notes/<region>/comments` and, with `notes: true`, the part notes. The game and region are found by the loaded ROM's SHA-1; the folder is `root`, `GAIA_GAMES_DIR`, or the working directory (the gaia docs start the server in gaia-games). After it, breakpoints, call stacks, traces and the tools above use the map's names.
+- **`get_gaia_asm`** returns the routine around an address from the extract (`local/<game>/extracted/<region>`, or `GAIA_LOCAL` from `.env.local`), exactly as gaia-kit wrote it, with the file's defines. It says when the place is not in the extract (still `Binary`, or not extracted), and when the extract is older than the map (`npm run extract <game> <region>`).
+- **`get_run_facts`** compares a ROM range of the code/data log (this run, plus any `load_cdl`) with the map: the M/X each executed instruction ran with against `overrides.json` (agree, differ, not run), the places where the logged M/X differs from what the instruction before leaves (after a call or a fall-through: override candidates), and the entry points and jump targets the log saw with their names. The log ORs every run together, so an instruction that ran both 8-bit and 16-bit reads as 8-bit. These are candidates: the map is never written.
+- **`get_addressing_stats`** (65816) shows how the code that ran addresses memory, as material for structs and tables. It walks the instructions of the code/data log in a ROM range (default the whole ROM), with the M/X they ran with, and groups every memory operand by mode: `variables` (direct, absolute and long operands, with the places that read, write or read-modify-write them, the width in bytes, the routines and the RAM name), `indexed` (`,X` / `,Y` operands), `recordFields` (the indexed operands below `$100` per index register: the usual sign of a record whose address is in X or Y, so the offsets are its fields) and `pointers` (`(dp)`, `(dp),Y`, `[dp]`, `[dp],Y`, `(dp,X)`, `(sr,S),Y`), each with the fields read through it by the Y offset that an `LDY #imm`, `INY` or `DEY` just before gives. Counts are places in the code, not run-time hits. Direct page names assume D = 0; a routine that points D at a record makes its direct operands fields of that record.
+- **Tests.** `tools/tests/test_asm.py` covers all seven tools on the generated test ROM and a small fake gaia-games folder.
+
+**What DMA moves (recipe `dma_census`).** `run_recipe {name: "dma_census", frames: 600}` logs every DMA while the game runs and says what it carries: BG tiles (with the bpp of that layer in the current BG mode), a BG tilemap (with `linearTilemapShare`, the share of entries that count up one by one: near 1 means a bitmap-like layout), sprite tiles, mode 7 map or tiles (by port, or both when interleaved), palette, OAM, WRAM or another register. Each transfer gives the channel, VRAM word address and size, the source as a CPU address plus a `prgOffset` or `wram` offset, and the first source bytes (`sample`). A transfer is classified with the PPU registers when it starts and again at the end of that frame (games often fill VRAM in forced blank before they point a layer at it); when several uses match the same VRAM (sprite tiles at the same place as BG tiles, say) the rest are in `alsoMatches`. Repeats are counted, not listed again, and HDMA channel setups are listed under `hdma`. Arguments: `maxEvents` (400), `sample` (16 bytes), `vramOnly`.
+
+## Playthrough mapping
+
+Players help map a game by playing it. While a SNES game runs, GaiaMesen records what the play reached and writes it to a **mapping bundle** (`.gmap`) when the game closes. The bundle holds offsets, flags and counts only: no ROM bytes, no screenshots, no save states. The same recorder runs in the desktop app (on by default) and in the server (`mapping_session`), so agents and players produce one kind of evidence.
+
+- **Packs.** A pack is `games/<game>/regions/<region>/mapping.json` in gaia-games (schema `schema/v1/mapping.schema.json`). It names the work RAM values that mark the moment of play (`segments`, such as the scene and the menu), changes worth a note (`events`, such as HP down or an item gained) and RAM ranges to keep at the end of each segment (`watches`). The desktop app takes the pack from a local gaia-games checkout (the **gaia-games folder** preference or `GAIA_GAMES_DIR`), else downloads the published one (`mapping/index.json` on gaia-games `main`, refreshed at most every 12 hours). A game without a pack (not mapped yet, or a patched ROM) is recorded too: its segments are cut every 5 minutes, at state loads and resets, and the manifest lists `variableCandidates`, the work RAM bytes that changed rarely and mostly around loads (64+ new code bytes or 8 KB+ of DMA within two frames), which are the likely scene and mode variables of the game's first pack. The ingest service files such bundles under `unknown/<rom sha1>`, so the games played most show up before anyone maps them.
+- **Segments.** The session is cut where a segment variable keeps a new value for `settleFrames`, at a state load and at a reset. Each segment has the bytes first run (`newCode`) and first read (`newData`) in it (first-seen order, from the core), the routines it called with call counts, the work RAM it read and wrote with counts, the pack's watches at its end, BRK/COP/STP/WDM-like suspects and code run over data, and its `taint`: `cheats`, `memoryWrite`, `debugger` (debugger windows or the MCP wrote memory or changed state), `suspect`, `logRestarted`. A state load starts a segment with the work RAM hash and whether cheats were on, so state-heavy play still counts.
+- **Bundle files.** `manifest.json` (session, ROM SHA-1/CRC32/size, game, region, pack version, counts), `session.cdl` (CDLv2 of this session only), `segments.json`, `events.jsonl`, `dma.jsonl` (each DMA source/target/size class, as the `dma_census` recipe classifies it), `indirect.jsonl` (`JMP`/`JSR`/`JML` through a pointer: site, table, target, M/X, count) and `suspects.jsonl`. A reader refuses any other file.
+- **Where bundles go.** With a gaia-games checkout: `local/<game>/sessions/` (git-ignored). Otherwise the app's `Mapping/Sessions/<game>/` folder (`Sessions/unknown/` for a game without a pack). Sessions shorter than 30 seconds are dropped. When **send bundles** is on, a copy waits in `Mapping/Outbox` until the ingest service takes it (`services/gmap-ingest`, a Cloudflare Worker that keeps bundles in a private R2 bucket and one row per session in D1; `GAIAMESEN_INGEST_URL` overrides the endpoint).
+- **Opt out.** Settings > Preferences > Advanced > Playthrough mapping: record, send and download packs are separate switches. The first recorded game shows a one-time notice with a link to the GaiaLabs page; answering No turns recording off. Netplay and movie playback are never recorded.
+- **Tools.** `mapping_session {action: start|stop|status}` records in the server (with or without a pack; `intervalFrames`, `loadNewCode` and `loadDmaBytes` tune the pack-less mode); `load_mapping_bundle` merges a bundle's log into the current one; `get_segment_facts` lists a bundle's segments with names from the loaded labels; `merge_mapping_bundles` sums bundles (coverage per bank, bytes run by 2+ sessions) and can write one CDLv2; `get_naming_candidates` proposes names: routines and RAM used almost only under one value of a segment variable (share ≥ 0.95), and the routines that ran just before each event. In gaia-kit, `trace` and `census` take a `.gmap` (less what tainted segments reached first), `bundles` sums the scene variable candidates with their mnemonics names, and `bundles --help-wanted` lists the Code parts nothing ran yet.
+- **Tests.** `tools/tests/test_mapping.py` records the generated mapping test ROM (a scene variable, a pointer-table call and a DMA every frame) and checks the bundle, its segments, indirect calls, DMA classes, state loads, memory-write taint and the bundle tools.
 
 ## Breakpoints and conditions
 
@@ -341,7 +410,7 @@ A power cycle builds a new debugger, so scripts loaded earlier (and Lua-backed `
 - `tas_kit`: TAS helpers (`tas.play`, `tas.lag`, `tas.series`, `tas.rng`, `tas.mask`, `tas.buttons`, `tas.movieInput`, `tas.frame`); see "TAS tooling".
 - `iog_kit` (Illusion of Gaia): `iog.warp{scene, x, y, facing, scroll, flags, quick, ...}` (`quick = true` writes only `sceneNext`, keeps the scene's default spawn and ignores x/y; a scene other than the default without x/y uses it automatically; it also works from the title screen after about 450 frames; the result has `inputLocked` (`$065A != 0`) and `bannerShown`, waits up to `unlockWait` extra frames (default 60) for the joypad, and returns `ok: false, reason: "input_locked"` if it is still locked), `iog.setEventFlag/getEventFlag`, `iog.state()`.
 
-`list_recipes` and `run_recipe {name, args?, frames?}` run ready-made scripts from every lib folder: `warp`, `census_pc`, `exec_coverage`, `tas_title_skip`, `tas_rng_scan` plus your own. In a recipe the Lua table `args` holds the arguments. `run_until` takes `includes` as a top-level argument too.
+`list_recipes` and `run_recipe {name, args?, frames?}` run ready-made scripts from every lib folder: `warp`, `census_pc`, `exec_coverage`, `dma_census`, `tas_title_skip`, `tas_rng_scan` plus your own. In a recipe the Lua table `args` holds the arguments. `run_until` takes `includes` as a top-level argument too.
 
 ## TAS tooling
 
@@ -442,6 +511,7 @@ Options (each also an environment variable):
 | `--iog-rom` | `GAIAMESEN_IOG_ROM` | `C:\Work\gaia-iog-baserom\rebuilt\Illusion of Gaia.smc` (the baserom root is `GAIAMESEN_IOG_BASEROM`) |
 | `--iog-labels`, `--iog-states`, `--iog-bk2` | `GAIAMESEN_IOG_LABELS`, `..._STATES`, `..._BK2` | `artifacts/labels/iog-original.mlb`, `rebuilt/states`, `rebuilt/lehulk-illusionofgaia.bk2` of the baserom (read only) |
 | `--keep-instances` | | keep the hosts' instance folders (screenshots, TAS sessions) after the run |
+| | `GAIAMESEN_SMK_ROM`, `GAIAMESEN_FIRMWARE_DIR` | Super Mario Kart ROM and a folder holding `dsp1b.rom`, for the `smk` tests in `test_chips.py` (skipped when either is missing) |
 
 Give option values in the `--option=value` form (`--mcp-host=C:\path\MesenMcpHost.dll`): with a separate value pytest takes an existing path for a test path and looks for its configuration next to it.
 
@@ -451,7 +521,7 @@ Library layout:
 |---|---|
 | `gaiatest/client.py` | `Mesen`, the stdio client. Same API as the baserom harness's `mcp_client.py` (`call`, `raw`, `try_call`, `tools`, `run_script_checked`, `mem`/`u8`/`u16`/`poke`/`shot`, `close`), so harness code runs unchanged; adds `instance_dir`, `results_dir`, `lib_dirs` and `.exe` hosts |
 | `gaiatest/asserts.py` | Assertions whose failure message says what, where and at which frame: `assert_u8`/`assert_u16`/`assert_bytes`, `memory_change(...)` + `assert_changed(by=, to=)`/`assert_unchanged()`, `advance_to_frame`, `assert_reaches(addr, value, within=N)` (run_until), `assert_lua_condition`, `counting_breakpoint` + `assert_breakpoint_hit(count=/at_least=/at_most=)`, `script_result`/`assert_script_result`, `screenshot_hash`/`assert_screenshot_hash` (hash of the decoded pixels, not the PNG bytes), `assert_tas_deterministic` (tas_verify, two or more replays hash the same), `assert_tas_matches_checkpoints`, `assert_tas_input(frame, buttons)` |
-| `gaiatest/testrom.py` | A 32 KB SNES test ROM built in code (nothing binary is committed): frame counter at `$0010`, joypad 1 mirror at `$0012`, lag switch at `$0014`, A-press counter at `$0015` |
+| `gaiatest/testrom.py` | A 32 KB SNES test ROM built in code (nothing binary is committed): frame counter at `$0010`, joypad 1 mirror at `$0012`, lag switch at `$0014`, A-press counter at `$0015`. `build("dsp1")` and `build("sa1")` make DSP-1 and SA-1 cartridges of it (the SA-1 increments I-RAM `$3000` in a loop), and `fake_dsp_firmware()` an 8 KB DSP dump that loops over 9 instructions |
 | `gaiatest/iog.py` | Illusion of Gaia addresses (sceneNext `$0642`, sceneCurrent `$0644`, banner `$00B4`, player position), state names, `quick_warp`, `wait_banner` |
 | `gaiatest/plugin.py` | Options, markers (`iog`, `slow`) and fixtures: `mesen` (a fresh host with its own instance folder), `start_mesen` (factory for several hosts), `test_rom`/`test_game`, `iog_paths`/`iog_game` (ROM loaded and checked, labels loaded), `load_state(m, name)`, `iog_bk2`, `movie` (TAS helper: `new`, `import_bk2`, `step`, `timeline([(frames, buttons), ...])`, `play`, `seek`, `status`, `export_bk2`) |
 
@@ -502,15 +572,18 @@ More detail: [MCP_TOOLS_CONTRACT.md](MCP_TOOLS_CONTRACT.md) (behaviour of each e
 ## Tool Reference
 
 <!-- MCP-API:BEGIN -->
-_109 tools, generated from the server's `tools/list` by `tools/gen_api_docs.py`. Every tool also accepts the optional `slot` argument (see Conventions)._
+_124 tools, generated from the server's `tools/list` by `tools/gen_api_docs.py`. Every tool also accepts the optional `slot` argument (see Conventions)._
 
 | Category | Tools |
 |---|---|
 | [Session, ROM and slots](#session-rom-and-slots) | [`load_rom`](#load_rom), [`get_rom_info`](#get_rom_info), [`stop`](#stop), [`reset`](#reset), [`pause`](#pause), [`resume`](#resume), [`get_timing_info`](#get_timing_info), [`revert_rom_changes`](#revert_rom_changes), [`list_slots`](#list_slots), [`switch_slot`](#switch_slot), [`compare_runs`](#compare_runs) |
+| [Expansion chips and firmware](#expansion-chips-and-firmware) | [`get_coprocessor_info`](#get_coprocessor_info), [`list_firmware`](#list_firmware), [`install_firmware`](#install_firmware) |
 | [Execution and stepping](#execution-and-stepping) | [`advance_frame`](#advance_frame), [`step_instruction`](#step_instruction), [`step_scanline`](#step_scanline), [`step_cpu_cycles`](#step_cpu_cycles), [`rewind`](#rewind), [`run_until`](#run_until) |
 | [Memory](#memory) | [`read_memory`](#read_memory), [`write_memory`](#write_memory), [`read_word`](#read_word), [`write_word`](#write_word), [`list_memory_types`](#list_memory_types), [`dump_memory`](#dump_memory), [`snapshot_memory`](#snapshot_memory), [`diff_snapshots`](#diff_snapshots), [`list_snapshots`](#list_snapshots), [`delete_snapshot`](#delete_snapshot), [`get_prg_rom_offset`](#get_prg_rom_offset), [`get_chr_rom_offset`](#get_chr_rom_offset), [`get_access_summary`](#get_access_summary), [`reset_access_counters`](#reset_access_counters) |
 | [Labels and addresses](#labels-and-addresses) | [`load_labels`](#load_labels), [`list_labels`](#list_labels), [`resolve_address`](#resolve_address), [`resolve_addresses`](#resolve_addresses), [`get_label_address`](#get_label_address) |
 | [Debugger](#debugger) | [`get_emulator_state`](#get_emulator_state), [`set_cpu_state`](#set_cpu_state), [`set_breakpoints`](#set_breakpoints), [`clear_breakpoints`](#clear_breakpoints), [`get_breakpoint_hits`](#get_breakpoint_hits), [`get_callstack`](#get_callstack), [`get_disassembly`](#get_disassembly), [`get_execution_trace`](#get_execution_trace), [`start_trace`](#start_trace), [`stop_trace`](#stop_trace), [`trace_between`](#trace_between), [`get_profiler_data`](#get_profiler_data) |
+| [Disassembly, assembly and the GaiaLabs map](#disassembly-assembly-and-the-gaialabs-map) | [`disassemble`](#disassemble), [`trace_code`](#trace_code), [`assemble`](#assemble), [`load_gaia_db`](#load_gaia_db), [`get_gaia_asm`](#get_gaia_asm), [`get_run_facts`](#get_run_facts), [`get_addressing_stats`](#get_addressing_stats) |
+| [Playthrough mapping](#playthrough-mapping) | [`mapping_session`](#mapping_session), [`load_mapping_bundle`](#load_mapping_bundle), [`get_segment_facts`](#get_segment_facts), [`merge_mapping_bundles`](#merge_mapping_bundles), [`get_naming_candidates`](#get_naming_candidates) |
 | [Code/data log (CDL)](#codedata-log-cdl) | [`get_cdl_data`](#get_cdl_data), [`get_cdl_statistics`](#get_cdl_statistics), [`reset_cdl`](#reset_cdl), [`save_cdl`](#save_cdl), [`load_cdl`](#load_cdl) |
 | [Video and PPU](#video-and-ppu) | [`take_screenshot`](#take_screenshot), [`get_ppu_state`](#get_ppu_state), [`get_dma_state`](#get_dma_state), [`get_oam`](#get_oam), [`get_tilemap_info`](#get_tilemap_info), [`get_tilemap_size`](#get_tilemap_size), [`get_palette_info`](#get_palette_info) |
 | [Input](#input) | [`get_input`](#get_input), [`set_input`](#set_input), [`clear_input`](#clear_input), [`play_input`](#play_input), [`record_input`](#record_input), [`play_input_file`](#play_input_file) |
@@ -537,7 +610,7 @@ Load a ROM file and optionally restore a save state path or slot. Returns the RO
 
 #### `get_rom_info`
 
-Get info about the loaded ROM: path, file size, SHA-1, CRC32, SNES header (map mode, speed, title, checksum), PRG size and console timing.
+Get info about the loaded ROM: path, file size, SHA-1, CRC32, SNES header (map mode, speed, title, checksum), PRG size, console timing, cpuTypes and coprocessor (the expansion chip with its own CPU, as get_coprocessor_info returns it; null when there is none).
 
 _No parameters._
 
@@ -608,6 +681,32 @@ Play the same recorded input on two slots and report the first divergence of the
 | `frames` | integer |  | Limit the compared frames (default: whole recording) |
 | `maxDivergences` | integer |  | Maximum divergences listed (default 20) |
 
+### Expansion chips and firmware
+
+#### `get_coprocessor_info`
+
+Describe the loaded game's expansion chip: chip name, its CPU type (use it as cpuType in get_emulator_state, set_cpu_state, step_instruction, get_disassembly, set_breakpoints), its memory types, and for NEC DSP chips which firmware dump is in use. coprocessor is null when the game has no chip with its own CPU.
+
+_No parameters._
+
+#### `list_firmware`
+
+List the firmware dumps that SNES expansion chips need (DSP-1/1B/2/3/4, ST010, ST011, ST018) and other BIOS files: file name, size, the games that use it, and whether this host has it installed (with its SHA-256 and whether that matches a known good dump). firmwareDir is this host's own folder, the one load_rom reads and install_firmware writes; files in your Mesen Firmware folder are copied into it before each load.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `all` | boolean |  | Include non-SNES firmware (BIOS files of other consoles). Default false. |
+
+#### `install_firmware`
+
+Copy a firmware dump into this host's own Firmware folder (the MCP instance folder, never your Mesen folder), under the file name the core looks for. type is a firmware type from list_firmware (for example DSP1B for Super Mario Kart). The file size must match; a SHA-256 that differs from the known good dump is installed with a warning. Takes effect on the next load_rom. Fails with code already_installed when a different file is there, unless overwrite is true.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `type` | string | yes | Firmware type, e.g. DSP1B, DSP1, DSP2, DSP3, DSP4, ST010, ST011, ST018 |
+| `sourcePath` | string | yes | Path of the dump to copy (absolute, or relative to the host's working folder) |
+| `overwrite` | boolean |  | Replace a different file that is already installed (default false) |
+
 ### Execution and stepping
 
 #### `advance_frame`
@@ -622,12 +721,13 @@ Advance by one or more frames (default 1, max 200000). Blocks until done, a brea
 
 #### `step_instruction`
 
-Step CPU instructions synchronously. Returns stopReason, instructionsExecuted, frame and the CPU registers. For count <= 32 each executed instruction's address is listed in pcs.
+Step CPU instructions synchronously. Returns stopReason, instructionsExecuted, frame and the CPU registers. For count <= 32 each executed instruction's address is listed in pcs. cpuType steps another CPU of the game, for example an expansion chip (NecDsp, Sa1, Gsu, Cx4, St018, or the alias chip) or the Spc; the rest of the console runs along with it.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `count` | integer |  | Instruction count (default 1) |
 | `over` | boolean |  | Step over calls (default false) |
+| `cpuType` | string |  | Optional CPU to step (default: the main CPU) |
 | `timeoutMs` | integer |  | Give up after this many milliseconds (default 10000) |
 
 #### `step_scanline`
@@ -714,7 +814,7 @@ Write a 16-bit little-endian word. Returns {memoryType, address, value, hex, rea
 
 #### `list_memory_types`
 
-List every memory type of the loaded console with its size in bytes. The names can be used as the type of read_memory, write_memory, dump_memory, snapshot_memory and others.
+List every memory type of the loaded console with its size in bytes and the CPU it belongs to. The names can be used as the type of read_memory, write_memory, dump_memory, snapshot_memory and others. Expansion chip memories appear when the game has one, for example dspProgramRom/dspDataRom/dspDataRam (DSP-1..4), sa1InternalRam, gsuWorkRam, cx4DataRam. Note: the alias dsp means the SPC sound DSP registers (spcDspRegisters).
 
 _No parameters._
 
@@ -853,21 +953,24 @@ Resolve a debugger label. Returns {label, address, hex, memoryType, cpuAddress, 
 
 #### `get_emulator_state`
 
-Get CPU/PPU/timing state snapshot.
+Get CPU/PPU/timing state snapshot. Without cpuType: the main CPU, plus coprocessors {cpuType: registers} for the SPC and any expansion chip (NecDsp for DSP-1..4/ST010/ST011, Sa1, Gsu, Cx4, St018). With cpuType: that CPU's registers (alias chip = the game's expansion chip).
 
-_No parameters._
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `cpuType` | string |  | Optional CPU type (default: the main CPU) |
 
 #### `set_cpu_state`
 
-Patch CPU and/or PPU registers.
+Patch CPU and/or PPU registers: state = {cpu: {...}, ppu: {...}} with field names as get_emulator_state returns them. cpuType selects the CPU to patch (for example NecDsp or Sa1; ppu only applies to the main CPU).
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `state` | object | yes | Partial cpu/ppu state object |
+| `cpuType` | string |  | Optional CPU type (default: the main CPU) |
 
 #### `set_breakpoints`
 
-Replace the active breakpoints. Each item: {callbackType: read|write|exec (or kinds:[..]), startAddress, endAddress?, memType?, condition?, action?, maxLogged?, name?}. action=break (default) halts emulation; the condition is a native Mesen debugger expression (for example "value == 0x55" or "(value & 0x0200) != 0"). action=count and action=log never halt: hits are counted (and for log recorded with the registers, up to maxLogged, default 1000) by a hidden Lua callback; for these the condition is translated to Lua and supports value, oldvalue, address, pc (24-bit on SNES), a, x, y, sp, d, k, dbr, ps, frame, [addr] byte and {addr} word reads, && || ! != == < > <= >= & | ^ << >> + - * / %. Use get_breakpoint_hits to read counts and logged hits.
+Replace the active breakpoints. Each item: {callbackType: read|write|exec (or kinds:[..]), startAddress, endAddress?, memType?, cpuType?, condition?, action?, maxLogged?, name?}. The breakpoint watches cpuType when given (for example NecDsp, Sa1, Gsu, Cx4, St018, Spc, or the alias chip), else the CPU memType belongs to (dspProgramRom / necDspMemory = the DSP chip, spcRam = the SPC), else the main CPU; to catch the SA-1 or Super FX running code from the cartridge ROM use cpuType with memType snesPrgRom or cpuDebug. Hits of other CPUs carry cpuType and, for log rows, pc plus regs (every numeric register of that CPU). action=break (default) halts emulation; the condition is a native Mesen debugger expression (for example "value == 0x55" or "(value & 0x0200) != 0"). action=count and action=log never halt: hits are counted (and for log recorded with the registers, up to maxLogged, default 1000) by a hidden Lua callback; for these the condition is translated to Lua and supports value, oldvalue, address, pc (24-bit on SNES), a, x, y, sp, d, k, dbr, ps, frame, [addr] byte and {addr} word reads, && || ! != == < > <= >= & | ^ << >> + - * / %. Use get_breakpoint_hits to read counts and logged hits.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -957,6 +1060,177 @@ Get profiler function data.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `cpuType` | string |  | Optional CPU type |
+
+### Disassembly, assembly and the GaiaLabs map
+
+#### `disassemble`
+
+Decode a range as code, whether or not it has run (get_disassembly only decodes what ran). Any CPU type (65816, SPC700, NecDsp, Gsu, Cx4, ...). Start with one of address (CPU address), prgOffset (ROM file offset, decimal as in gaia blocks.json; or "0x...") or label. Stop at end/length (bytes) or count (instructions, default 64, max 4000), or at the first return or unconditional jump with stopAtEnd. 65816 / SA-1: m and x give the starting sizes (true or 1 = 8-bit, false or 0 = 16-bit; default: the CPU's current P); REP and SEP change them as the listing goes on. With useRunState (default true) an instruction that has run is decoded with the M/X it ran with, and the row says so. format: json (rows), text (a plain listing) or gaialabs (asm in the GaiaLabs style: {offset} tags, $& / $@ references, code_XXXXXX names, defines for RAM names). For the documented asm of code a gaia map already covers, use get_gaia_asm.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `address` | any |  | Start CPU address: number or "BB:AAAA" string |
+| `prgOffset` | any |  | ROM file offset (number, or "0x..." hex string) |
+| `label` | string |  | Start at this label |
+| `end` | any |  | End (exclusive), in the same kind as the start (CPU address or prgOffset) |
+| `length` | integer |  | Bytes to decode |
+| `count` | integer |  | Instructions to decode (default 64, max 4000) |
+| `stopAtEnd` | boolean |  | Stop after the first return (RTS/RTL/RTI) or unconditional jump/branch |
+| `m` | boolean |  | 65816: accumulator 8-bit (true) or 16-bit (false) |
+| `x` | boolean |  | 65816: index registers 8-bit (true) or 16-bit (false) |
+| `cpuFlags` | integer |  | Raw CPU flags byte for other CPUs (GBA/ST018: 0x20 = Thumb) |
+| `useRunState` | boolean |  | Decode instructions that have run with the state they ran with (default true) |
+| `format` | string |  | json (default) \| text \| gaialabs |
+| `cpuType` | string |  | Optional CPU type (default: the main CPU; chip = the game's expansion chip) |
+
+#### `trace_code`
+
+65816 / SA-1: follow the code from one or more entry points without running it: branches (both ways), BRA/BRL/JMP/JML, and with followCalls the JSR/JSL targets. M and X are carried along REP, SEP, PHP and PLP; a place reached with two different states is reported under conflicts. JSR/JSL are assumed to return with the state they got. Reports the instructions (sorted), labels for the branch targets (the loaded label, else code_<ROM offset hex>), calls, indirect jumps it cannot follow (JMP (abs,X) tables), and the ROM ranges reached as {start, end} decimal file offsets (end exclusive), the form of a gaia blocks.json part. Never writes the code/data log. Games that use COP as a script call (the Quintet games) put operands after COP; stopAtCop ends a path there.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `address` | any |  | Start CPU address: number or "BB:AAAA" string |
+| `prgOffset` | any |  | Entry ROM file offset (number, or "0x...") |
+| `label` | string |  | Entry label |
+| `entries` | array |  | More entries: CPU addresses, "BB:AAAA" strings or {address\|prgOffset\|label, m?, x?} |
+| `m` | boolean |  | Accumulator 8-bit at the entry (default: the state it ran with, else the CPU's current P) |
+| `x` | boolean |  | Index registers 8-bit at the entry |
+| `followCalls` | boolean |  | Also trace the routines that JSR/JSL reach (default false: listed under calls) |
+| `stopAtCop` | boolean |  | End a path at COP (default false) |
+| `useRunState` | boolean |  | Where an instruction has run, use the M/X it ran with (default true) |
+| `maxInstructions` | integer |  | Limit (default 5000, max 50000) |
+| `format` | string |  | json (default) \| text \| gaialabs |
+| `cpuType` | string |  | Snes (default) or Sa1 |
+
+#### `assemble`
+
+Assemble code with Mesen's assembler (65816, SA-1, SPC is not supported; also NES, PCE, Game Boy, SMS). One instruction per line, Mesen syntax: immediate width from the operand (#$12 = 8-bit, #$1234 = 16-bit), labels from the label manager, local labels as name:. Start with address, prgOffset or label. Returns the bytes per line and the errors. With write true the bytes are written into the CPU's memory (ROM edits stay in memory: revert_rom_changes or a reload undoes them); replaceBytes N pads the code with NOPs to N bytes and refuses code longer than N. The original bytes are returned so the change can be undone with write_memory.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `code` | string | yes | Assembly source, one instruction per line |
+| `address` | any |  | Start CPU address: number or "BB:AAAA" string |
+| `prgOffset` | any |  | ROM file offset (number, or "0x...") |
+| `label` | string |  | Start at this label |
+| `write` | boolean |  | Write the bytes into memory (default false: only assemble) |
+| `replaceBytes` | integer |  | Bytes being replaced: pad with NOPs up to this size; longer code is refused |
+| `cpuType` | string |  | Optional CPU type (default: the main CPU) |
+
+#### `load_gaia_db`
+
+Import a GaiaLabs game map (the gaia-games checkout) as labels: names (regions/<region>/names/*.json, ROM offset -> name), RAM and register names (mnemonics.json) and inline comments (notes/<region>/comments/*.json); with notes also the part notes. game and region default to the map whose sha1 matches the loaded ROM. root is the gaia-games folder (default: GAIA_GAMES_DIR, else the working directory or a parent of it). Labels then appear in disassemble, trace_code, call stacks, breakpoints and resolve_address, and get_gaia_asm / get_run_facts use this game. Read-only: the map is never written.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `root` | string |  | gaia-games folder |
+| `game` | string |  | Game id (folder under games/), default: matched by the ROM's sha1 |
+| `region` | string |  | Region (us, jp, ...), default: matched by the ROM's sha1 |
+| `notes` | boolean |  | Also put the part notes into the label comments (default false: they are long) |
+| `replace` | boolean |  | Remove all existing labels first (default true) |
+
+#### `get_gaia_asm`
+
+The documented asm of the gaia extract (local/<game>/extracted/<region>) at an address: the routine (or part) around it, with its notes, names and comments, exactly as gaia-kit wrote it, plus the file's defines. Give address, prgOffset or label (default: the current PC). When the place is not in the extract (still Binary, or not extracted yet) it says so; then use disassemble or trace_code (format gaialabs). It also says when the extract is older than the map (run npm run extract <game> <region> in gaia-games). Uses the game from load_gaia_db unless root/game/region are given.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `address` | any |  | CPU address: number or "BB:AAAA" string |
+| `prgOffset` | any |  | ROM file offset (number, or "0x...") |
+| `label` | string |  | Label |
+| `lines` | integer |  | Return this many lines around the place instead of the whole routine |
+| `maxLines` | integer |  | Cap for a routine (default 400) |
+| `root` | string |  | gaia-games folder |
+| `game` | string |  | Game id |
+| `region` | string |  | Region |
+| `extractDir` | string |  | Extract folder, when it is not <root>/local/<game>/extracted/<region> (GAIA_LOCAL) |
+
+#### `get_run_facts`
+
+65816: what the run, or a loaded code/data log (load_cdl), shows about a ROM range, next to the gaia map: each executed instruction's M/X (from the log) checked against overrides.json (agrees, differs, not run); places where the logged M/X differs from what the instruction before would leave (after a call, or after a fall-through: an override candidate); and the entry points and jump targets the log saw, with their names and M/X. A log merges every run: an instruction that ran 8-bit and 16-bit shows as 8-bit. Candidates only: nothing is written to the map. Range: start/end as decimal ROM offsets (end exclusive), as in blocks.json, or a bank ("bank": "0A").
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `start` | any |  | Start ROM offset (number or "0x...") |
+| `end` | any |  | End ROM offset, exclusive |
+| `bank` | string |  | A 64 KB ROM bank in hex (00-3F), instead of start/end |
+| `max` | integer |  | Rows per list (default 200, max 2000) |
+| `root` | string |  | gaia-games folder |
+| `game` | string |  | Game id |
+| `region` | string |  | Region |
+
+#### `get_addressing_stats`
+
+65816: how the code that ran addresses memory, for building structs and tables. Walks the instructions the code/data log saw run (this session, plus any load_cdl), with the M/X they ran with, and groups every memory operand by mode: variables (direct, absolute, long: the places that read, write or read-modify-write it, width in bytes, routines, RAM name); indexed (,X / ,Y: per operand; recordFields gathers the operands below $100 per index register, the usual sign of a record whose address is in X or Y); pointers ((dp), (dp),Y, [dp], [dp],Y, (dp,X)) with the fields read through them, by the Y offset an LDY #imm / INY / DEY before it gives (y null = not known). Direct page operands assume D = 0 for names; absolute ones below $8000 the WRAM mirror, above it the program bank (ROM tables get a prgOffset). Range: start/end ROM offsets (end exclusive), a bank, or the whole ROM (default).
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `start` | any |  | Start ROM offset (number or "0x...") |
+| `end` | any |  | End ROM offset, exclusive |
+| `bank` | string |  | A 64 KB ROM bank in hex (00-3F), instead of start/end |
+| `modes` | array<string> |  | Only these lists: variables, indexed, recordFields, pointers (default all) |
+| `minCount` | integer |  | Leave out entries used at fewer places (default 1) |
+| `max` | integer |  | Rows per list (default 200, max 5000) |
+
+### Playthrough mapping
+
+#### `mapping_session`
+
+Playthrough mapping, as the desktop app records it for players: start a session (the code/data log starts empty; the log from before is merged back at the end), play or drive the game, then stop to get a .gmap bundle. The run is cut into segments when a segment variable of the game's mapping pack changes (gaia-games games/<game>/regions/<region>/mapping.json), on save state loads and on resets; each segment keeps the code and data first seen in it, the routines that ran with call counts, the WRAM it read and wrote, and the pack's watched RAM. The bundle also has pack events, DMA/HDMA classes, indirect jumps with their pointer tables, and BRK/STP/WDM hits. Offsets and counts only: never ROM bytes. action: start | stop | status. stop writes the bundle to path, else <gaia-games>/local/<game>/sessions/, else the results folder. Without a pack the session is cut every intervalFrames, and the manifest lists variableCandidates: work RAM bytes that changed rarely and mostly around loads (new code or large DMA), the likely scene or mode variables for a new pack. Memory written through MCP tools marks the segment (taint memoryWrite).
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `action` | string | yes | start, stop or status |
+| `root` | string |  | gaia-games folder, to find the game's pack (default: as load_gaia_db) |
+| `pack` | string |  | A mapping.json to use instead of the game's own (for writing a pack) |
+| `path` | string |  | stop: where to write the .gmap |
+| `intervalFrames` | integer |  | start: without segment variables, cut a segment every this many frames (default 18000, 5 minutes) |
+| `loadNewCode` | integer |  | start: new code bytes within 2 frames that count as a load, for variableCandidates (default 64) |
+| `loadDmaBytes` | integer |  | start: DMA bytes within 2 frames that count as a load (default 8192) |
+
+#### `load_mapping_bundle`
+
+Read a .gmap bundle (a playthrough recording, from a player or mapping_session): checks it is for the loaded ROM (sha1) and holds only bundle files, loads its code/data log (merge: true ORs it into the current log, false replaces it) and returns the manifest, the counts and one line per segment (label, cause, frames, taint, new code bytes, routines). Then use get_segment_facts, get_run_facts or get_addressing_stats.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | .gmap file |
+| `merge` | boolean |  | OR the bundle's log into the current one (default true) |
+| `loadCdl` | boolean |  | Load the log at all (default true) |
+
+#### `get_segment_facts`
+
+What one segment of a bundle shows: the code and data first seen in it (ranges), the routines that ran with their call counts and names (load_gaia_db first for names), the WRAM it wrote and read (with RAM names), the pack events, the DMA transfers that started in it, and why it may be tainted. Give segment (index) or label (all segments whose label contains it).
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `path` | string |  | .gmap file (default: the last one loaded or recorded) |
+| `segment` | integer |  | Segment index |
+| `label` | string |  | Segments whose label contains this text |
+| `max` | integer |  | Rows per list (default 100, max 2000) |
+
+#### `merge_mapping_bundles`
+
+Merge bundles of the same ROM (a folder of .gmap files, or paths): the code/data logs of their clean segments are ORed (tainted segments' first-seen bytes are left out unless includeTainted), and coverage is counted per 64 KB bank with how many independent sessions ran each byte (1 = a hint, 2+ = support). Writes the merged CDLv2 log to out (gaia-kit trace and census read it) and with load: true loads it. Bundles of another ROM are listed and skipped.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `folder` | string |  | Folder of .gmap files |
+| `paths` | array<string> |  | Bundle files |
+| `includeTainted` | boolean |  | Keep bytes first seen in tainted segments (default false) |
+| `out` | string |  | Write the merged .cdl here |
+| `load` | boolean |  | Load the merged log into the core (default false) |
+
+#### `get_naming_candidates`
+
+Naming candidates from bundles: routines and WRAM addresses that only ever ran (or were written) under one value of a segment variable, or around one pack event, across all clean segments of the given bundles. Each comes with the evidence (segments, sessions, calls). Routines and RAM that already have a name (load_gaia_db) are left out unless named: true. Candidates only: an agent proposes, review decides.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `folder` | string |  | Folder of .gmap files |
+| `paths` | array<string> |  | Bundle files |
+| `variable` | string |  | Segment variable id to group by (default: the first in the bundles' labels) |
+| `named` | boolean |  | Also list what already has a name (default false) |
+| `max` | integer |  | Rows per list (default 100, max 2000) |
 
 ### Code/data log (CDL)
 
@@ -1639,11 +1913,11 @@ Choose which server events are sent as notifications/mesen/event. Types and payl
 
 ## Credits and license
 
-This project is a fork of [Mesen2](https://github.com/SourMesen/Mesen2) by Sour (SourMesen). The emulation core and debugger are Mesen2's; the MCP server (`UI/Mcp`, `McpHost`, `tools`) is added on top. Thanks to everyone who contributed to Mesen2.
+GaiaMesen is a fork of [MesenCE](https://github.com/nesdev-org/MesenCE), the community-maintained continuation of [Mesen2](https://github.com/SourMesen/Mesen2) by Sour (SourMesen). The emulation core, debugger and desktop UI are MesenCE's; the MCP server (`UI/Mcp`, `McpHost`, `tools`) is added on top. Thanks to everyone who contributed to Mesen2 and MesenCE.
 
 Mesen is available under the GPL V3 license. Full text here: <http://www.gnu.org/licenses/gpl-3.0.en.html>
 
-Copyright (C) 2014-2025 Sour
+Copyright (C) 2014-2026 Sour, 2026 contributors
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by

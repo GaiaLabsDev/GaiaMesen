@@ -651,6 +651,7 @@
     <ClInclude Include="SNES\Coprocessors\GSU\GsuTypes.h" />
     <ClInclude Include="Netplay\HandShakeMessage.h" />
     <ClInclude Include="Debugger\IDebugger.h" />
+    <ClInclude Include="Debugger\MappingLog.h" />
     <ClInclude Include="Netplay\InputDataMessage.h" />
     <ClInclude Include="Shared\InputHud.h" />
     <ClInclude Include="SNES\InternalRegisterTypes.h" />

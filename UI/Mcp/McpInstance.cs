@@ -284,18 +284,46 @@ namespace Mesen.Mcp
 
 			//Firmware (BIOS/coprocessor dumps) and battery saves, so games behave as in the desktop UI.
 			foreach(string folder in new[] { "Firmware", "Saves" }) {
-				string src = Path.Combine(UserHome, folder);
-				if(!Directory.Exists(src)) {
-					continue;
+				SeedFolder(folder);
+			}
+		}
+
+		/// <summary>
+		/// This host's own firmware folder (BIOS and coprocessor dumps such as dsp1b.rom). It is the only folder
+		/// install_firmware writes to; the user's own Mesen Firmware folder is never written.
+		/// </summary>
+		public static string FirmwareDir => Path.Combine(Dir, "Firmware");
+
+		/// <summary>The user's own Mesen Firmware folder (read only), or "" when there is no user home.</summary>
+		public static string UserFirmwareDir => string.IsNullOrEmpty(UserHome) ? "" : Path.Combine(UserHome, "Firmware");
+
+		/// <summary>
+		/// Copies firmware files the instance does not have yet from the user's Mesen Firmware folder, so a dump added
+		/// there after the host started is found by the next ROM load. Files already in the instance are kept.
+		/// </summary>
+		public static void SeedFirmware()
+		{
+			if(IsInitialized) {
+				SeedFolder("Firmware");
+			}
+		}
+
+		private static void SeedFolder(string folder)
+		{
+			if(string.IsNullOrEmpty(UserHome)) {
+				return;
+			}
+			string src = Path.Combine(UserHome, folder);
+			if(!Directory.Exists(src)) {
+				return;
+			}
+			try {
+				foreach(string file in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories)) {
+					string rel = Path.GetRelativePath(src, file);
+					CopyIfMissing(file, Path.Combine(Dir, folder, rel));
 				}
-				try {
-					foreach(string file in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories)) {
-						string rel = Path.GetRelativePath(src, file);
-						CopyIfMissing(file, Path.Combine(Dir, folder, rel));
-					}
-				} catch(Exception ex) {
-					McpDebugLog.Error($"Could not seed '{folder}' from the user's home folder.", ex);
-				}
+			} catch(Exception ex) {
+				McpDebugLog.Error($"Could not seed '{folder}' from the user's home folder.", ex);
 			}
 		}
 

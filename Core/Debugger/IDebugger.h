@@ -13,6 +13,7 @@ class BaseEventManager;
 class CodeDataLogger;
 class ITraceLogger;
 class PpuTools;
+class MappingLog;
 class Emulator;
 struct BaseState;
 enum class EventType;
@@ -74,6 +75,7 @@ public:
 	virtual BaseEventManager* GetEventManager() = 0;
 	virtual ITraceLogger* GetTraceLogger() = 0;
 	virtual PpuTools* GetPpuTools() { return nullptr; }
+	virtual MappingLog* GetMappingLog() { return nullptr; }
 
 	virtual void GetRomHeader(uint8_t* headerData, uint32_t& size) {}
 

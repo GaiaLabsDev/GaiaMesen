@@ -23,6 +23,7 @@
 #include "Core/Debugger/ITraceLogger.h"
 #include "Core/Debugger/TraceLogFileSaver.h"
 #include "Core/Debugger/FrozenAddressManager.h"
+#include "Core/Debugger/MappingLog.h"
 #include "Core/Gameboy/GbTypes.h"
 #include "Utilities/StringUtilities.h"
 
@@ -95,6 +96,11 @@ extern "C"
 	DllExport uint32_t __stdcall GetDisassemblyRowAddress(CpuType type, uint32_t address, int32_t rowOffset)
 	{
 		return WithDebugger(uint32_t, GetDisassembler()->GetDisassemblyRowAddress(type, address, rowOffset));
+	}
+
+	DllExport bool __stdcall DisassembleStatic(CpuType type, uint32_t cpuAddress, uint8_t cpuFlags, bool useCachedFlags, StaticInstructionData& output)
+	{
+		return WithDebugger(bool, GetDisassembler()->DisassembleStatic(type, cpuAddress, cpuFlags, useCachedFlags, output));
 	}
 
 	DllExport int32_t __stdcall SearchDisassembly(CpuType type, const char* searchString, int32_t startPosition, DisassemblySearchOptions options)
@@ -348,6 +354,73 @@ extern "C"
 	DllExport void __stdcall SetCdlData(MemoryType memoryType, uint8_t* cdlData, uint32_t length)
 	{
 		WithDebugger(void, GetCdlManager()->SetCdlData(memoryType, cdlData, length));
+	}
+
+	//Playthrough mapping log (indirect jumps, DMA starts, suspect opcodes) of the main CPU
+	DllExport bool __stdcall SetMappingLogEnabled(bool enabled)
+	{
+		return WrapDebuggerCall<bool>([&](Debugger* dbg) -> bool {
+			IDebugger* main = dbg->GetMainDebugger();
+			MappingLog* log = main ? main->GetMappingLog() : nullptr;
+			if(!log) {
+				return false;
+			}
+			log->SetEnabled(enabled);
+			return true;
+		});
+	}
+
+	DllExport bool __stdcall IsMappingLogEnabled()
+	{
+		DebuggerRequest dbgRequest = _emu->GetDebugger(false);
+		Debugger* dbg = dbgRequest.GetDebugger();
+		IDebugger* main = dbg ? dbg->GetMainDebugger() : nullptr;
+		MappingLog* log = main ? main->GetMappingLog() : nullptr;
+		return log && log->IsEnabled();
+	}
+
+	DllExport void __stdcall ClearMappingLog()
+	{
+		WrapDebuggerCall<void>([&](Debugger* dbg) -> void {
+			IDebugger* main = dbg->GetMainDebugger();
+			if(main && main->GetMappingLog()) {
+				main->GetMappingLog()->Clear();
+			}
+		});
+	}
+
+	DllExport uint32_t __stdcall GetMappingIndirectJumps(MappingIndirectJump* output, uint32_t maxCount)
+	{
+		return WrapDebuggerCall<uint32_t>([&](Debugger* dbg) -> uint32_t {
+			IDebugger* main = dbg->GetMainDebugger();
+			return main && main->GetMappingLog() ? main->GetMappingLog()->GetIndirectJumps(output, maxCount) : 0;
+		});
+	}
+
+	DllExport uint32_t __stdcall GetMappingSuspects(MappingSuspect* output, uint32_t maxCount)
+	{
+		return WrapDebuggerCall<uint32_t>([&](Debugger* dbg) -> uint32_t {
+			IDebugger* main = dbg->GetMainDebugger();
+			return main && main->GetMappingLog() ? main->GetMappingLog()->GetSuspects(output, maxCount) : 0;
+		});
+	}
+
+	DllExport uint32_t __stdcall TakeMappingNewBytes(uint32_t* output, uint32_t maxCount, uint32_t& dropped)
+	{
+		dropped = 0;
+		return WrapDebuggerCall<uint32_t>([&](Debugger* dbg) -> uint32_t {
+			IDebugger* main = dbg->GetMainDebugger();
+			return main && main->GetMappingLog() ? main->GetMappingLog()->TakeNewBytes(output, maxCount, dropped) : 0;
+		});
+	}
+
+	DllExport uint32_t __stdcall TakeMappingDmaEvents(MappingDmaEvent* output, uint32_t maxCount, uint32_t& dropped)
+	{
+		dropped = 0;
+		return WrapDebuggerCall<uint32_t>([&](Debugger* dbg) -> uint32_t {
+			IDebugger* main = dbg->GetMainDebugger();
+			return main && main->GetMappingLog() ? main->GetMappingLog()->TakeDmaEvents(output, maxCount, dropped) : 0;
+		});
 	}
 
 	DllExport void __stdcall MarkBytesAs(MemoryType memoryType, uint32_t start, uint32_t end, uint8_t flags)

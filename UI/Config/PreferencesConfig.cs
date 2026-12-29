@@ -57,6 +57,13 @@ namespace Mesen.Config
 
 		[ObservableProperty] public partial bool AlwaysOnTop { get; set; } = false;
 
+		//Playthrough mapping: record what a game does while it is played, for the GaiaLabs maps (on by default, opt out here)
+		[ObservableProperty] public partial bool PlaythroughMapping { get; set; } = true;
+		[ObservableProperty] public partial bool PlaythroughMappingUpload { get; set; } = true;
+		[ObservableProperty] public partial bool PlaythroughMappingDownloadPacks { get; set; } = true;
+		[ObservableProperty] public partial bool PlaythroughMappingNoticeShown { get; set; } = false;
+		[ObservableProperty] public partial string GaiaGamesFolder { get; set; } = "";
+
 		[ObservableProperty] public partial bool AutoHideMenu { get; set; } = false;
 
 		[ObservableProperty] public partial bool ShowFps { get; set; } = false;

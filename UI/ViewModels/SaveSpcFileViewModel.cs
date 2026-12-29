@@ -81,7 +81,7 @@ namespace Mesen.ViewModels
 				}
 			}
 
-			if(releaseDebugger) {
+			if(releaseDebugger && !Mapping.MappingService.KeepsDebuggerAlive) {
 				//The debug calls to get SPC state will initialize the debugger - stop the debugger if no other debug window is opened
 				DebugApi.ReleaseDebugger();
 				if(paused) {

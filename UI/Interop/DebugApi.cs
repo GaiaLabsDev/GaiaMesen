@@ -73,6 +73,20 @@ namespace Mesen.Interop
 			return result;
 		}
 
+		[DllImport(DllPath, EntryPoint = "DisassembleStatic")][return: MarshalAs(UnmanagedType.I1)] private static extern bool DisassembleStaticWrapper(CpuType type, UInt32 cpuAddress, byte cpuFlags, [MarshalAs(UnmanagedType.I1)] bool useCachedFlags, ref InteropStaticInstructionData output);
+		/// <summary>
+		/// GaiaMesen: decodes one instruction at a CPU address with the given CPU flags (65816: P bits M=0x20, X=0x10),
+		/// without touching the debugger's disassembly cache. useCachedFlags: when the address has run, use the flags it ran with.
+		/// </summary>
+		public static StaticInstructionData? DisassembleStatic(CpuType type, UInt32 cpuAddress, byte cpuFlags, bool useCachedFlags)
+		{
+			InteropStaticInstructionData data = new InteropStaticInstructionData() { ByteCode = new byte[8], Text = new byte[1000] };
+			if(!DebugApi.DisassembleStaticWrapper(type, cpuAddress, cpuFlags, useCachedFlags, ref data)) {
+				return null;
+			}
+			return new StaticInstructionData(data);
+		}
+
 		[DllImport(DllPath)] public static extern int GetDisassemblyRowAddress(CpuType type, UInt32 address, int rowOffset);
 		[DllImport(DllPath)] public static extern int SearchDisassembly(CpuType type, [MarshalAs(UnmanagedType.LPUTF8Str)] string searchString, int startAddress, DisassemblySearchOptions options);
 
@@ -519,6 +533,46 @@ namespace Mesen.Interop
 		[DllImport(DllPath)] public static extern void MarkBytesAs(MemoryType memType, UInt32 start, UInt32 end, CdlFlags type);
 		[DllImport(DllPath)] public static extern CdlStatistics GetCdlStatistics(MemoryType memType);
 
+		//Playthrough mapping log (see Core/Debugger/MappingLog.h)
+		[DllImport(DllPath)][return: MarshalAs(UnmanagedType.I1)] public static extern bool SetMappingLogEnabled([MarshalAs(UnmanagedType.I1)] bool enabled);
+		[DllImport(DllPath)][return: MarshalAs(UnmanagedType.I1)] public static extern bool IsMappingLogEnabled();
+		[DllImport(DllPath)] public static extern void ClearMappingLog();
+		[DllImport(DllPath, EntryPoint = "GetMappingIndirectJumps")] private static extern UInt32 GetMappingIndirectJumpsWrapper([In, Out] MappingIndirectJump[] output, UInt32 maxCount);
+		[DllImport(DllPath, EntryPoint = "GetMappingSuspects")] private static extern UInt32 GetMappingSuspectsWrapper([In, Out] MappingSuspect[] output, UInt32 maxCount);
+		[DllImport(DllPath, EntryPoint = "TakeMappingNewBytes")] private static extern UInt32 TakeMappingNewBytesWrapper([In, Out] UInt32[] output, UInt32 maxCount, out UInt32 dropped);
+
+		/// <summary>ROM offsets that got their first code flag (or data flag: bit 31 set) since the last call. Fills buffer, returns the count.</summary>
+		public static int TakeMappingNewBytes(UInt32[] buffer, out UInt32 dropped)
+		{
+			return (int)DebugApi.TakeMappingNewBytesWrapper(buffer, (UInt32)buffer.Length, out dropped);
+		}
+
+		[DllImport(DllPath, EntryPoint = "TakeMappingDmaEvents")] private static extern UInt32 TakeMappingDmaEventsWrapper([In, Out] MappingDmaEvent[] output, UInt32 maxCount, out UInt32 dropped);
+
+		public static MappingIndirectJump[] GetMappingIndirectJumps()
+		{
+			MappingIndirectJump[] buffer = new MappingIndirectJump[32768];
+			UInt32 count = DebugApi.GetMappingIndirectJumpsWrapper(buffer, (UInt32)buffer.Length);
+			Array.Resize(ref buffer, (int)count);
+			return buffer;
+		}
+
+		public static MappingSuspect[] GetMappingSuspects()
+		{
+			MappingSuspect[] buffer = new MappingSuspect[4096];
+			UInt32 count = DebugApi.GetMappingSuspectsWrapper(buffer, (UInt32)buffer.Length);
+			Array.Resize(ref buffer, (int)count);
+			return buffer;
+		}
+
+		public static MappingDmaEvent[] TakeMappingDmaEvents(out UInt32 dropped)
+		{
+			MappingDmaEvent[] buffer = new MappingDmaEvent[8192];
+			UInt32 count = DebugApi.TakeMappingDmaEventsWrapper(buffer, (UInt32)buffer.Length, out dropped);
+			Array.Resize(ref buffer, (int)count);
+			return buffer;
+		}
+
 		[DllImport(DllPath)] private static extern UInt32 GetCdlFunctions(MemoryType memType, IntPtr functions, UInt32 maxSize);
 		public unsafe static UInt32[] GetCdlFunctions(MemoryType memType)
 		{
@@ -698,6 +752,68 @@ namespace Mesen.Interop
 		public UInt32 ReadCounter;
 		public UInt32 WriteCounter;
 		public UInt32 ExecCounter;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	public struct InteropStaticInstructionData
+	{
+		public Int32 CpuAddress;
+		public AddressInfo AbsoluteAddress;
+		public byte OpSize;
+		public byte FlagsIn;
+		public byte FlagsOut;
+		public byte FlagsFromCache;
+		public byte IsJumpToSub;
+		public byte IsReturn;
+		public byte IsJump;
+		public byte IsUnconditionalJump;
+		public byte CanDisassembleNextOp;
+		public byte AddrMode;
+		public Int32 OperandAddress;
+		[MarshalAs(UnmanagedType.ByValArray, SizeConst = 8)]
+		public byte[] ByteCode;
+		[MarshalAs(UnmanagedType.ByValArray, SizeConst = 1000)]
+		public byte[] Text;
+	}
+
+	public class StaticInstructionData
+	{
+		public int CpuAddress { get; }
+		public AddressInfo AbsoluteAddress { get; }
+		public int OpSize { get; }
+		public byte FlagsIn { get; }
+		public byte FlagsOut { get; }
+		public bool FlagsFromCache { get; }
+		public bool IsJumpToSub { get; }
+		public bool IsReturn { get; }
+		public bool IsJump { get; }
+		public bool IsUnconditionalJump { get; }
+		public bool CanDisassembleNextOp { get; }
+		/// <summary>SNES / SA-1 only: the core's SnesAddrMode value, else 0xFF.</summary>
+		public byte AddrMode { get; }
+		/// <summary>SNES / SA-1 only: the operand value, with relative branches resolved to their 24-bit target; -1 when there is none.</summary>
+		public int OperandAddress { get; }
+		public byte[] ByteCode { get; }
+		public string Text { get; }
+
+		public StaticInstructionData(InteropStaticInstructionData data)
+		{
+			CpuAddress = data.CpuAddress;
+			AbsoluteAddress = data.AbsoluteAddress;
+			OpSize = data.OpSize;
+			FlagsIn = data.FlagsIn;
+			FlagsOut = data.FlagsOut;
+			FlagsFromCache = data.FlagsFromCache != 0;
+			IsJumpToSub = data.IsJumpToSub != 0;
+			IsReturn = data.IsReturn != 0;
+			IsJump = data.IsJump != 0;
+			IsUnconditionalJump = data.IsUnconditionalJump != 0;
+			CanDisassembleNextOp = data.CanDisassembleNextOp != 0;
+			AddrMode = data.AddrMode;
+			OperandAddress = data.OperandAddress;
+			ByteCode = data.ByteCode.Take(Math.Clamp((int)data.OpSize, 0, 8)).ToArray();
+			Text = Utf8Utilities.GetStringFromArray(data.Text).TrimEnd();
+		}
 	}
 
 	public struct AddressInfo
@@ -1750,5 +1866,57 @@ namespace Mesen.Interop
 		[MarshalAs(UnmanagedType.I1)] public bool Right;
 		[MarshalAs(UnmanagedType.I1)] public bool Select;
 		[MarshalAs(UnmanagedType.I1)] public bool Start;
+	}
+
+	public struct MappingIndirectJump
+	{
+		public Int32 SiteOffset;
+		public UInt32 SiteCpu;
+		public Int32 TableOffset;
+		public UInt32 TableCpu;
+		public Int32 TargetOffset;
+		public UInt32 TargetCpu;
+		public UInt32 Count;
+		public byte OpCode;
+		public byte TargetFlags;
+		public byte Reserved1;
+		public byte Reserved2;
+	}
+
+	[Flags]
+	public enum MappingDmaFlags : byte
+	{
+		None = 0,
+		ToCpu = 1,
+		Fixed = 2,
+		Hdma = 4,
+		HdmaIndirect = 8,
+	}
+
+	public struct MappingDmaEvent
+	{
+		public UInt32 Frame;
+		public Int32 SourceOffset;
+		public Int32 SourceWram;
+		public UInt32 SourceCpu;
+		public UInt32 Size;
+		public UInt16 VramAddress;
+		public byte Channel;
+		public byte Port;
+		public byte TransferMode;
+		public MappingDmaFlags Flags;
+		public byte CgramAddress;
+		public byte Reserved;
+	}
+
+	public struct MappingSuspect
+	{
+		public Int32 Offset;
+		public UInt32 Cpu;
+		public UInt32 Count;
+		public byte OpCode;
+		public byte Reserved1;
+		public byte Reserved2;
+		public byte Reserved3;
 	}
 }

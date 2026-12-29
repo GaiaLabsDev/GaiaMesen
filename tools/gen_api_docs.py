@@ -22,6 +22,8 @@ CATEGORIES = [
     ("Session, ROM and slots", [
         "load_rom", "get_rom_info", "stop", "reset", "pause", "resume", "get_timing_info", "revert_rom_changes",
         "list_slots", "switch_slot", "compare_runs"]),
+    ("Expansion chips and firmware", [
+        "get_coprocessor_info", "list_firmware", "install_firmware"]),
     ("Execution and stepping", [
         "advance_frame", "step_instruction", "step_scanline", "step_cpu_cycles", "rewind", "run_until"]),
     ("Memory", [
@@ -34,6 +36,10 @@ CATEGORIES = [
         "get_emulator_state", "set_cpu_state", "set_breakpoints", "clear_breakpoints", "get_breakpoint_hits",
         "get_callstack", "get_disassembly", "get_execution_trace", "start_trace", "stop_trace", "trace_between",
         "get_profiler_data"]),
+    ("Disassembly, assembly and the GaiaLabs map", [
+        "disassemble", "trace_code", "assemble", "load_gaia_db", "get_gaia_asm", "get_run_facts", "get_addressing_stats"]),
+    ("Playthrough mapping", [
+        "mapping_session", "load_mapping_bundle", "get_segment_facts", "merge_mapping_bundles", "get_naming_candidates"]),
     ("Code/data log (CDL)", [
         "get_cdl_data", "get_cdl_statistics", "reset_cdl", "save_cdl", "load_cdl"]),
     ("Video and PPU", [

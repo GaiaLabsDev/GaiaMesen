@@ -582,9 +582,7 @@ namespace Mesen.Mcp
 			ClearLuaBreakpointsForSwitch();
 			ForgetAllScripts();
 
-			if(!EmuApi.LoadRom(target.RomPath, string.Empty)) {
-				throw new InvalidOperationException($"Failed to load the ROM of slot '{name}'.");
-			}
+			LoadRomOrThrow(target.RomPath, $"Failed to load the ROM of slot '{name}'.");
 			EnsureDebuggerInitialized();
 
 			if(target.StatePath != null && File.Exists(target.StatePath)) {

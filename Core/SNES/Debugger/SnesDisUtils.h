@@ -13,12 +13,12 @@ class SnesDisUtils
 {
 private:
 	static uint8_t OpSize[0x1F];
-	static uint32_t GetOperandAddress(DisassemblyInfo& info, uint32_t memoryAddr);
 	static uint8_t GetOpSize(SnesAddrMode addrMode, uint8_t flags);
 
 	static bool HasEffectiveAddress(SnesAddrMode addrMode);
 
 public:
+	static uint32_t GetOperandAddress(DisassemblyInfo& info, uint32_t memoryAddr);
 	static string OpName[256];
 	static SnesAddrMode OpMode[256];
 

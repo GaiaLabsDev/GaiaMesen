@@ -23,6 +23,18 @@ The server was ported from mesen2-mcp 0.6.0 without changing tool names, paramet
 
 Ported from the (then uncommitted) TAS work of mesen2-mcp: an editable per-frame input timeline driven by a new core input provider (`Core/Shared/Movies/TasInputProvider`), per-poll lag bookkeeping in `BaseControlManager`, Lua `emu.getLagCount/getPollCount/isLagFrame/getTasFrame/getTasInput`, and 28 MCP tools (`tas_*`, `ram_search_*`, `watch_*`), including BizHawk `.bk2` import/export. See [MCP_README.md](MCP_README.md#tas-tooling). Input injection is SNES-controller only for now. In GaiaMesen the TAS working files live in the host's instance folder (`<instance>/tas`).
 
+## Expansion chips (0.8.0)
+
+New in GaiaMesen (not in mesen2-mcp): chip CPUs (DSP-1..4/ST010/ST011, SA-1, Super FX, Cx4, ST018) work in `get_emulator_state`, `set_cpu_state`, `step_instruction` and `set_breakpoints` through `cpuType`; `load_rom` fails with `missing_firmware` instead of running a DSP game without its chip; `list_firmware`, `install_firmware` (instance folder only) and `get_coprocessor_info` are new. See [MCP_README.md](MCP_README.md#expansion-chips) and the 0.8.0 block of [MCP_TOOLS_CONTRACT.md](MCP_TOOLS_CONTRACT.md).
+
+## Playthrough mapping (0.10.0)
+
+New in GaiaMesen: the desktop app and the server record play sessions of games with a gaia-games mapping pack into `.gmap` bundles of run evidence (offsets and counts only), and `mapping_session`, `load_mapping_bundle`, `get_segment_facts`, `merge_mapping_bundles` and `get_naming_candidates` read them. Recording is on by default in the app and can be turned off in Preferences. No existing tool changed. See [MCP_README.md](MCP_README.md#playthrough-mapping) and the 0.10.0 block of [MCP_TOOLS_CONTRACT.md](MCP_TOOLS_CONTRACT.md).
+
+## Disassembly, assembly and the GaiaLabs map (0.9.0)
+
+New in GaiaMesen: `disassemble`, `trace_code` and `assemble` read and write code that has not run, with a chosen M/X and an asm output in the GaiaLabs style; `load_gaia_db`, `get_gaia_asm` and `get_run_facts` link a gaia-games map (names, the extracted asm, overrides checked against the code/data log); `get_addressing_stats` sums up how the code that ran addresses memory (variables, record fields, pointers), and the `dma_census` recipe says what each DMA carries into VRAM, CGRAM and OAM. `get_disassembly` is unchanged. See [MCP_README.md](MCP_README.md#disassembly-assembly-and-the-gaialabs-map) and the 0.9.0 block of [MCP_TOOLS_CONTRACT.md](MCP_TOOLS_CONTRACT.md).
+
 ## Start MCP Server Mode
 
 Preferred (stable stdio host):
@@ -43,7 +55,7 @@ Alternate (UI executable path):
   - `--mcp-instance-dir=<dir>` this host's private instance folder (its Mesen home: settings snapshot, saves, save states, CDL, Lua data, slot states, temp files). Default: a new unique folder under `<temp>/GaiaMesen-mcp/`. A folder already used by a running host is refused (exit code 3). See [Running several hosts](MCP_README.md#running-several-hosts-per-agent-isolation).
   - `--mcp-lib-dir=<dir>[;<dir>...]` extra folders with Lua kit modules and recipes (repeatable; searched after the server's own `lua/lib` next to the host, else `tools/lua/lib`)
 
-The complete tool reference (all 80 tools with parameters) is in [MCP_README.md](MCP_README.md#tool-reference); the behaviour of the extensions is in [MCP_TOOLS_CONTRACT.md](MCP_TOOLS_CONTRACT.md).
+The complete tool reference (all 109 tools with parameters) is in [MCP_README.md](MCP_README.md#tool-reference); the behaviour of the extensions is in [MCP_TOOLS_CONTRACT.md](MCP_TOOLS_CONTRACT.md).
 
 ## Compatibility Matrix (Legacy -> C#)
 

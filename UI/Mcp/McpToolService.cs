@@ -72,7 +72,7 @@ namespace Mesen.Mcp
 
 		/// <summary>Tools that work before any ROM is loaded.</summary>
 		private static readonly HashSet<string> NoRomTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
-			"load_rom", "stop", "get_capabilities", "list_recipes"
+			"load_rom", "stop", "get_capabilities", "list_recipes", "list_firmware", "install_firmware"
 		};
 
 		public JsonArray ListTools()
@@ -222,8 +222,16 @@ namespace Mesen.Mcp
 			AddTool(tools, "get_prg_rom_offset", "Convert CPU address to PRG ROM offset if mapped.", ObjectSchema(("address", IntegerSchema("CPU address"), true)), ToolGetPrgRomOffset);
 			AddTool(tools, "get_chr_rom_offset", "Convert PPU address to CHR ROM offset if mapped.", ObjectSchema(("address", IntegerSchema("PPU address"), true)), ToolGetChrRomOffset);
 
-			AddTool(tools, "get_emulator_state", "Get CPU/PPU/timing state snapshot.", EmptySchema(), ToolGetEmulatorState);
-			AddTool(tools, "set_cpu_state", "Patch CPU and/or PPU registers.", ObjectSchema(("state", new JsonObject() { ["type"] = "object", ["description"] = "Partial cpu/ppu state object" }, true)), ToolSetCpuState);
+			AddTool(tools, "get_emulator_state",
+				"Get CPU/PPU/timing state snapshot. Without cpuType: the main CPU, plus coprocessors {cpuType: registers} for the SPC and any expansion chip (NecDsp for DSP-1..4/ST010/ST011, Sa1, Gsu, Cx4, St018). " +
+				"With cpuType: that CPU's registers (alias chip = the game's expansion chip).",
+				ObjectSchema(("cpuType", StringSchema("Optional CPU type (default: the main CPU)"), false)), ToolGetEmulatorState);
+			AddTool(tools, "set_cpu_state",
+				"Patch CPU and/or PPU registers: state = {cpu: {...}, ppu: {...}} with field names as get_emulator_state returns them. cpuType selects the CPU to patch (for example NecDsp or Sa1; ppu only applies to the main CPU).",
+				ObjectSchema(
+					("state", new JsonObject() { ["type"] = "object", ["description"] = "Partial cpu/ppu state object" }, true),
+					("cpuType", StringSchema("Optional CPU type (default: the main CPU)"), false)
+				), ToolSetCpuState);
 			AddTool(tools, "set_breakpoints", "Replace active breakpoints.", ObjectSchema(("breakpoints", new JsonObject() { ["type"] = "array", ["description"] = "Breakpoint list" }, true)), ToolSetBreakpoints);
 			AddTool(tools, "clear_breakpoints", "Clear all breakpoints.", EmptySchema(), ToolClearBreakpoints);
 
@@ -252,6 +260,8 @@ namespace Mesen.Mcp
 			AddMetaTools(tools);
 			AddTasTools(tools);
 			AddInputTools(tools);
+			AddChipTools(tools);
+			AddAsmTools(tools);
 			return tools;
 		}
 
@@ -310,9 +320,7 @@ namespace Mesen.Mcp
 			//Scripts do not survive a ROM load: drop the server-side bookkeeping with them.
 			ForgetAllScripts();
 
-			if(!EmuApi.LoadRom(romPath, string.Empty)) {
-				throw new InvalidOperationException("Failed to load ROM.");
-			}
+			LoadRomOrThrow(romPath, "Failed to load ROM.");
 			EnsureDebuggerInitialized();
 
 			if(saveStateSlot != null) {
@@ -379,6 +387,7 @@ namespace Mesen.Mcp
 				throw new InvalidOperationException("write range exceeds memory bounds.");
 			}
 			DebugApi.SetMemoryValues(memType, (uint)address, data, data.Length);
+			MappingNoteMemoryWrite();
 			byte[] verify = DebugApi.GetMemoryValues(memType, (uint)address, (uint)(address + data.Length - 1));
 			long combined = 0;
 			for(int i = 0; i < Math.Min(data.Length, 4); i++) {
@@ -427,6 +436,7 @@ namespace Mesen.Mcp
 				throw new McpToolException("out_of_range", $"address 0x{address:X} + 1 is outside {CamelName(memType)} (size 0x{size:X}).");
 			}
 			DebugApi.SetMemoryValues(memType, (uint)address, data, data.Length);
+			MappingNoteMemoryWrite();
 			byte[] verify = DebugApi.GetMemoryValues(memType, (uint)address, (uint)(address + 1));
 			int actual = verify[0] | (verify[1] << 8);
 			return Json(new JsonObject() {
@@ -479,15 +489,31 @@ namespace Mesen.Mcp
 			return McpToolResult.Text(value >= 0 ? $"0x{value:X} ({value})" : "-1");
 		}
 
-		private McpToolResult ToolGetEmulatorState(JsonElement _)
+		private McpToolResult ToolGetEmulatorState(JsonElement args)
 		{
-			CpuType cpu = GetPrimaryCpuType();
+			CpuType primary = GetPrimaryCpuType();
+			CpuType? requested = ResolveCpuType(GetOptionalString(args, "cpuType"));
+			CpuType cpu = requested ?? primary;
 			JsonObject node = new JsonObject() {
 				["cpuType"] = cpu.ToString(),
-				["cpu"] = GetCpuStateNode(cpu),
-				["ppu"] = GetPpuStateNode(cpu),
-				["timing"] = BuildTimingNode(cpu)
+				["cpu"] = GetCpuStateNode(cpu)
 			};
+			if(cpu == primary) {
+				node["ppu"] = GetPpuStateNode(cpu);
+			}
+			node["timing"] = BuildTimingNode(primary);
+			if(requested == null) {
+				JsonObject coprocessors = new JsonObject();
+				foreach(CpuType other in EmuApi.GetRomInfo().CpuTypes) {
+					if(other == primary || (other != CpuType.Spc && !ChipCpuTypes.Contains(other))) {
+						continue;
+					}
+					try { coprocessors[other.ToString()] = GetCpuStateNode(other); } catch { }
+				}
+				if(coprocessors.Count > 0) {
+					node["coprocessors"] = coprocessors;
+				}
+			}
 			return McpToolResult.Text(node.ToJsonString(new JsonSerializerOptions() { WriteIndented = true }));
 		}
 
@@ -497,14 +523,18 @@ namespace Mesen.Mcp
 				throw new InvalidOperationException("state object is required.");
 			}
 
-			CpuType cpu = GetPrimaryCpuType();
+			CpuType primary = GetPrimaryCpuType();
+			CpuType cpu = ResolveCpuType(GetOptionalString(args, "cpuType")) ?? primary;
 			if(TryGetProperty(statePatch, "cpu", out JsonElement cpuPatch) && cpuPatch.ValueKind == JsonValueKind.Object) {
 				ApplyCpuPatch(cpu, cpuPatch);
 			}
 			if(TryGetProperty(statePatch, "ppu", out JsonElement ppuPatch) && ppuPatch.ValueKind == JsonValueKind.Object) {
+				if(cpu != primary) {
+					throw new InvalidOperationException($"{cpu} has no PPU state; patch the PPU without cpuType.");
+				}
 				ApplyPpuPatch(cpu, ppuPatch);
 			}
-			return McpToolResult.Text("CPU/PPU state updated.");
+			return McpToolResult.Text(cpu == primary ? "CPU/PPU state updated." : $"{cpu} state updated.");
 		}
 
 		private McpToolResult ToolGetInput(JsonElement args)
@@ -705,6 +735,7 @@ namespace Mesen.Mcp
 
 		private void Listener_OnNotification(NotificationEventArgs e)
 		{
+			MappingOnNotification(e);
 			switch(e.NotificationType) {
 				case ConsoleNotificationType.CodeBreak:
 					BreakEvent br = System.Runtime.InteropServices.Marshal.PtrToStructure<BreakEvent>(e.Parameter);
@@ -750,6 +781,9 @@ namespace Mesen.Mcp
 				case ConsoleNotificationType.EmulationStopped:
 					RaiseEvent(new JsonObject() { ["event"] = "emulation_stopped" });
 					break;
+				case ConsoleNotificationType.MissingFirmware:
+					OnMissingFirmwareNotification(e.Parameter);
+					break;
 			}
 		}
 
@@ -783,17 +817,39 @@ namespace Mesen.Mcp
 			};
 		}
 
+		/// <summary>
+		/// Parses an optional cpuType argument: a CpuType name (case-insensitive) or an alias (dsp, dsp1, superfx, sa-1,
+		/// chip / coprocessor = the loaded game's expansion chip). A CPU the loaded game does not have is rejected
+		/// (code cpu_not_present), because the native debugger has no state for it.
+		/// </summary>
 		private static CpuType? ResolveCpuType(string? name)
 		{
 			if(string.IsNullOrWhiteSpace(name)) {
 				return null;
 			}
-			foreach(CpuType value in Enum.GetValues<CpuType>()) {
-				if(string.Equals(value.ToString(), name, StringComparison.OrdinalIgnoreCase)) {
-					return value;
+			string key = name.Trim().ToLowerInvariant().Replace("-", "").Replace("_", "").Replace(" ", "");
+			CpuType? resolved = key switch {
+				"dsp" or "dsp1" or "dsp1b" or "dsp2" or "dsp3" or "dsp4" or "st010" or "st011" or "necdsp" => CpuType.NecDsp,
+				"superfx" or "gsu" or "fx" => CpuType.Gsu,
+				"sa1" => CpuType.Sa1,
+				"cx4" => CpuType.Cx4,
+				"st018" => CpuType.St018,
+				"chip" or "coprocessor" => GetChipCpuType() ?? throw new McpToolException("cpu_not_present", "The loaded game has no expansion chip with its own CPU."),
+				_ => null
+			};
+			if(resolved == null) {
+				foreach(CpuType value in Enum.GetValues<CpuType>()) {
+					if(string.Equals(value.ToString(), name.Trim(), StringComparison.OrdinalIgnoreCase)) {
+						resolved = value;
+						break;
+					}
 				}
 			}
-			throw new InvalidOperationException($"Unknown CPU type: {name}");
+			if(resolved == null) {
+				throw new InvalidOperationException($"Unknown CPU type: {name}. Use one of {string.Join(", ", Enum.GetValues<CpuType>())} (get_rom_info lists the loaded game's cpuTypes).");
+			}
+			RequireCpuPresent(resolved.Value);
+			return resolved;
 		}
 
 		private static IEnumerable<string> GetSupportedMemoryTypeNames(CpuType cpu)
@@ -921,7 +977,13 @@ namespace Mesen.Mcp
 				CpuType.Sms => StructToJsonNode(DebugApi.GetCpuState<SmsCpuState>(cpu)),
 				CpuType.Gba => StructToJsonNode(DebugApi.GetCpuState<GbaCpuState>(cpu)),
 				CpuType.Ws => StructToJsonNode(DebugApi.GetCpuState<WsCpuState>(cpu)),
-				_ => StructToJsonNode(DebugApi.GetCpuState<NesCpuState>(CpuType.Nes))
+				CpuType.Spc => StructToJsonNode(DebugApi.GetCpuState<SpcState>(cpu)),
+				CpuType.NecDsp => StructToJsonNode(DebugApi.GetCpuState<NecDspState>(cpu)),
+				CpuType.Sa1 => StructToJsonNode(DebugApi.GetCpuState<SnesCpuState>(cpu)),
+				CpuType.Gsu => StructToJsonNode(DebugApi.GetCpuState<GsuState>(cpu)),
+				CpuType.Cx4 => StructToJsonNode(DebugApi.GetCpuState<Cx4State>(cpu)),
+				CpuType.St018 => StructToJsonNode(DebugApi.GetCpuState<ArmV3CpuState>(cpu)),
+				_ => throw new InvalidOperationException($"CPU state is not supported for {cpu}.")
 			};
 		}
 
@@ -976,6 +1038,36 @@ namespace Mesen.Mcp
 					WsCpuState ws = DebugApi.GetCpuState<WsCpuState>(cpu);
 					ws = ApplyPatch(ws, patch);
 					DebugApi.SetCpuState(ws, cpu);
+					break;
+				case CpuType.Spc:
+					SpcState spc = DebugApi.GetCpuState<SpcState>(cpu);
+					spc = ApplyPatch(spc, patch);
+					DebugApi.SetCpuState(spc, cpu);
+					break;
+				case CpuType.NecDsp:
+					NecDspState dsp = DebugApi.GetCpuState<NecDspState>(cpu);
+					dsp = ApplyPatch(dsp, patch);
+					DebugApi.SetCpuState(dsp, cpu);
+					break;
+				case CpuType.Sa1:
+					SnesCpuState sa1 = DebugApi.GetCpuState<SnesCpuState>(cpu);
+					sa1 = ApplyPatch(sa1, patch);
+					DebugApi.SetCpuState(sa1, cpu);
+					break;
+				case CpuType.Gsu:
+					GsuState gsu = DebugApi.GetCpuState<GsuState>(cpu);
+					gsu = ApplyPatch(gsu, patch);
+					DebugApi.SetCpuState(gsu, cpu);
+					break;
+				case CpuType.Cx4:
+					Cx4State cx4 = DebugApi.GetCpuState<Cx4State>(cpu);
+					cx4 = ApplyPatch(cx4, patch);
+					DebugApi.SetCpuState(cx4, cpu);
+					break;
+				case CpuType.St018:
+					ArmV3CpuState st018 = DebugApi.GetCpuState<ArmV3CpuState>(cpu);
+					st018 = ApplyPatch(st018, patch);
+					DebugApi.SetCpuState(st018, cpu);
 					break;
 				default:
 					throw new InvalidOperationException($"CPU patching is not supported for {cpu}.");
@@ -1272,6 +1364,7 @@ namespace Mesen.Mcp
 		public int Id { get; set; }
 		public string CallbackType { get; set; } = "exec";
 		public string MemType { get; set; } = "cpuDebug";
+		public CpuType CpuType { get; set; } = CpuType.Snes;
 	}
 #pragma warning restore IL2090
 #pragma warning restore IL2067
