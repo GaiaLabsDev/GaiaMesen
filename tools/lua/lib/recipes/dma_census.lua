@@ -1,6 +1,7 @@
 -- description: Log every DMA (and HDMA setup) while the game runs and say what it moves: BG tiles (with bpp) or tilemap, sprite tiles, mode 7 map or tiles, palette, OAM, WRAM. Sources are given as ROM offsets where they are in ROM.
 -- includes: mesen_kit
 -- frames: 600
+-- writes: none
 -- args: maxEvents (default 400, distinct transfers kept), sample (default 16, source bytes kept per transfer), vramOnly (default false)
 --
 -- A transfer is classified twice: with the PPU registers when it starts, and with the registers at the end of that

@@ -1,6 +1,7 @@
 -- description: Count executions of every address in a CPU range (default the whole bank 00-3F ROM area) and report the hit list.
 -- includes: mesen_kit
 -- frames: 600
+-- writes: none
 -- args: start (default 0x008000), stop (default 0x00FFFF), top (default 200), minHits (default 1)
 local start = args.start or 0x008000
 local stop = args.stop or 0x00FFFF

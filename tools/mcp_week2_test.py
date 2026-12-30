@@ -105,6 +105,8 @@ def main():
         err, lr = call_json(c, "list_recipes")
         names = {r.get("name") for r in lr.get("recipes", [])}
         check("list_recipes", {"warp", "census_pc", "exec_coverage"} <= names and len(lr.get("modules", [])) >= 2, str(lr)[:300])
+        writes = {r.get("name"): (r.get("writes"), r.get("readOnly")) for r in lr.get("recipes", [])}
+        check("list_recipes writes", writes.get("census_pc") == ("none", True) and writes.get("warp") == ("memory", False), str(writes)[:300])
 
         # ---- MCP-10 turbo / run_until ------------------------------------------------------------
         err, af = call_json(c, "advance_frame", frames=600, turbo=True)

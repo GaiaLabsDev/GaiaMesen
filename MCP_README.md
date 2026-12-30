@@ -411,6 +411,8 @@ A power cycle builds a new debugger, so scripts loaded earlier (and Lua-backed `
 
 `list_recipes` and `run_recipe {name, args?, frames?}` run ready-made scripts from every lib folder: `warp`, `census_pc`, `exec_coverage`, `dma_census`, `tas_title_skip`, `tas_rng_scan` plus your own. In a recipe the Lua table `args` holds the arguments. `run_until` takes `includes` as a top-level argument too.
 
+**What a recipe writes.** A recipe begins with header lines: `-- description:`, `-- includes:`, `-- frames:`, `-- writes:` and `-- args:`. `writes` is `none` (it only reads), `input` (it presses buttons), `memory` (it pokes RAM, as `warp` does) or `cpu` (it changes CPU registers). `list_recipes` returns it as `writes`, with `readOnly` true for `none`; a recipe without the line counts as `memory (not stated)`. What a writing recipe reaches is a test, never evidence of what the game does by itself, and none runs during a playthrough recording: reach the place by a save state first. Of the shipped recipes, `census_pc`, `exec_coverage` and `dma_census` are read-only, `tas_title_skip` and `tas_rng_scan` write input, `warp` writes memory.
+
 ## TAS tooling
 
 Tools, a Lua API and a BizHawk `.bk2` bridge for making and replaying tool-assisted speedruns (SNES). The workflow follows the [TASVideos TASing guide](https://tasvideos.org/TASingGuide): a movie of per-frame input, a greenzone of save states so any frame can be reached and re-recorded quickly, lag-frame detection, branches, searches for better input, and a determinism check before the movie is exported.
@@ -1860,7 +1862,7 @@ Unload a script by name (removes its callbacks). Its log and result remain reada
 
 #### `list_recipes`
 
-List the Lua kit modules and ready-made recipes shipped with the server (the lib folder), with their arguments.
+List the Lua kit modules and ready-made recipes shipped with the server (the lib folder), with their arguments and what each recipe writes (writes: none, input, memory or cpu; readOnly). A recipe that writes never runs during a mapping session.
 
 _No parameters._
 

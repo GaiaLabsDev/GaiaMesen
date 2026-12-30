@@ -1,6 +1,7 @@
 -- description: TAS luck manipulation: records an RNG variable at every end of frame and reports how it advances (changes per frame, advances until a value repeats), and the frames where (value & mask) == target. Optionally pulses a button so lag frames shift the RNG like real input would.
 -- includes: mesen_kit, tas_kit
 -- frames: 600
+-- writes: input
 -- args: addr (required), size (1|2|4, default 1), memType (default work RAM), mask (default full), target (value to find; omit to only analyse), maxMatches (default 100), sampleEvery (history rows to return, default 1, max 2000 rows), press ({button, from, period, hold, port}: optional input pulses)
 if args.addr == nil then
   kit.finish({ error = "addr is required" })
