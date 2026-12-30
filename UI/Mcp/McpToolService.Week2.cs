@@ -105,7 +105,7 @@ namespace Mesen.Mcp
 
 			// --- MCP-15 --------------------------------------------------------------------------
 			AddTool(tools, "list_recipes",
-				"List the Lua kit modules and ready-made recipes shipped with the server (the lib folder), with their arguments.",
+				"List the Lua kit modules and ready-made recipes shipped with the server (the lib folder), with their arguments and what each recipe writes (writes: none, input, memory or cpu; readOnly). A recipe that writes never runs during a mapping session.",
 				EmptySchema(), ToolListRecipes);
 
 			AddTool(tools, "run_recipe",
@@ -590,6 +590,14 @@ namespace Mesen.Mcp
 			return sb.ToString();
 		}
 
+		/// <summary>What a recipe writes, from its header line "-- writes:" (none, input, memory, cpu). A recipe without one
+		/// counts as writing memory: what it reaches is a test, never evidence of what the game does by itself.</summary>
+		internal static string RecipeWrites(Dictionary<string, string> header)
+		{
+			string? writes = header.GetValueOrDefault("writes")?.Trim().ToLowerInvariant();
+			return string.IsNullOrEmpty(writes) ? "memory (not stated)" : writes == "nothing" ? "none" : writes;
+		}
+
 		private static Dictionary<string, string> ParseLuaHeader(string source)
 		{
 			Dictionary<string, string> header = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -743,6 +751,8 @@ namespace Mesen.Mcp
 							["includes"] = new JsonArray(SplitList(header.GetValueOrDefault("includes")).Select(r => (JsonNode?)r).ToArray()),
 							["defaultFrames"] = header.TryGetValue("frames", out string? frames) && int.TryParse(frames, out int f) ? JsonValue.Create(f) : null,
 							["args"] = header.GetValueOrDefault("args"),
+							["writes"] = RecipeWrites(header),
+							["readOnly"] = RecipeWrites(header) == "none",
 							["dir"] = lib
 						});
 					}

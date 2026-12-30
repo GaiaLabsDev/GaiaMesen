@@ -1,6 +1,7 @@
 -- description: TAS: find how early a title screen / intro accepts input. Presses a button (pulse) from a frame on and reports the first frame the game polls the pad, the lag frames, and the first frame a watched value reaches a target. Use fromReset=power so the boot is included.
 -- includes: mesen_kit, tas_kit
 -- frames: 1200
+-- writes: input
 -- args: button (default "start"), port (default 0), from (first frame of the presses, default 0), hold (frames down, default 1), period (frames per press cycle, default 2), watch ({addr, size?, memType?, equals? | changes?}: stop when the value is reached), maxList (default 200)
 local button = args.button or "start"
 local port = args.port or 0

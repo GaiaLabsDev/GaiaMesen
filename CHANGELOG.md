@@ -2,6 +2,10 @@
 
 What users of GaiaMesen notice. The GaiaLabs site shows these texts in its news and posts them to Discord, so write for someone who does not know this repository.
 
+## 0.10.2 (2026-12-30)
+
+- The list of ready-made scripts now says which only read and which press buttons or change memory, so a mapping session can keep its record clean
+
 ## 0.10.1 (2026-12-29)
 
 - Playthrough recordings now mark the parts that a Lua script or a manual CPU change may have influenced, so they are not counted as normal play

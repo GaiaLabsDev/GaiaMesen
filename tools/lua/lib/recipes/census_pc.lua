@@ -1,6 +1,7 @@
 -- description: Sample the program counter at every end of frame and report the most frequent addresses.
 -- includes: mesen_kit
 -- frames: 600
+-- writes: none
 -- args: top (default 40), sampleEvery (default 1)
 local top = args.top or 40
 local every = args.sampleEvery or 1

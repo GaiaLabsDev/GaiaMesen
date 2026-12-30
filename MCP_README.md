@@ -254,21 +254,19 @@ GaiaMesen ships one release per version tag: the desktop emulator and the headle
 **Cut a release.**
 
 ```text
-(edit mcp-version.txt if the version changes, commit, merge into master, push)
-git tag v0.7.0
-git push origin v0.7.0
+(raise mcp-version.txt, add the version to CHANGELOG.md, commit, merge into master)
 ```
 
 A tag with a suffix (`v0.7.0-rc1`) makes a prerelease. **Actions > Release > Run workflow** with a tag builds the same thing into a draft release (on the commit it runs on; publishing the draft creates the tag). Releases are made from master only: a tag or manual run on a commit that is not on master fails in the first job.
 
-**What CI runs.** Pushes to master run the full build: `build.yml` (desktop, every platform but Intel macOS), `mcp.yml` (MCP server for Windows and Linux, no macOS, with the smoke test and the ROM-free pytest suite), `tests.yml` (the MesenTests suite on Windows) and both format checks. Pushes to any other branch (such as `dev`) and pull requests run only `validate.yml`: the clang-format and dotnet format checks, and `mcp.yml` in quick mode, which builds the C++ core, the UI and the MCP server on linux-x64 and runs the smoke test and the ROM-free pytest suite, without uploading anything; it reuses compiled C++ objects from earlier runs and skips LTO. A pull request from a branch of this repository is checked by that branch's push run, not a second time. Every workflow can also be started by hand from the Actions tab.
+**What CI runs.** Pushes to master run only the two format checks: nothing is built until a release. Pushes to any other branch (such as `dev`) and pull requests run only `validate.yml`: the clang-format and dotnet format checks, and `mcp.yml` in quick mode, which builds the C++ core, the UI and the MCP server on linux-x64 and runs the smoke test and the ROM-free pytest suite, without uploading anything; it reuses compiled C++ objects from earlier runs and skips LTO. A pull request from a branch of this repository is checked by that branch's push run, not a second time. Every workflow can also be started by hand from the Actions tab.
 
-**What runs.** `.github/workflows/release.yml`, on a `v*` tag push or a manual run:
+**What runs.** `.github/workflows/release.yml`, when a push to master changes `mcp-version.txt` (the tag is then created with the release, and a version that has its tag already is skipped), on a `v*` tag push, or on a manual run:
 
 1. `version`: checks that the commit is on master and that the tag matches `mcp-version.txt` (fails early otherwise).
-2. `desktop` and `mcp`: call `build.yml` and `mcp.yml` (`workflow_call`), so a release builds exactly what CI builds, every macOS build included (branch pushes skip Intel macOS, and the MCP server skips Apple Silicon too; tag pushes and manual runs build both). The MCP job also runs the smoke test and the ROM-free pytest suite. Master pushes still run those two workflows on their own; tag pushes run them only through the release.
+2. `desktop`, `mcp` and `tests`: call `build.yml`, `mcp.yml` and `tests.yml` (`workflow_call`). Every platform is built, macOS included, the MCP job runs the smoke test and the ROM-free pytest suite, and `tests` runs the MesenTests suite on Windows. A failed test stops the release.
 3. `release`: names the Windows and Linux assets with `tools/release_assets.py`, writes `SHA256SUMS.txt` and `version.json` (from which the GaiaLabs site lists the version and posts it to Discord, with the text of `CHANGELOG.md` on `master`) and runs `gh release create` with generated notes.
-4. `desktop-macos`, `mcp-macos` and `release-macos`: macOS builds run alongside and do not hold the release back. When they are done, `release-macos` adds their assets and `SHA256SUMS-macos.txt` to the release. If one fails, use **Re-run failed jobs**. Only `release` and `release-macos` have `contents: write`.
+4. `desktop-macos`, `mcp-macos` and `release-macos`: macOS builds run alongside and do not hold the release back. When they are done, `release-macos` adds their assets and `SHA256SUMS-macos.txt` to the release. If one fails, the files of the others are still added; use **Re-run failed jobs** for the rest. Only `release` and `release-macos` have `contents: write`.
 
 **Assets.**
 
@@ -282,7 +280,7 @@ A tag with a suffix (`v0.7.0-rc1`) makes a prerelease. **Actions > Release > Run
 | `GaiaMesen-MCP-<version>-<rid>.zip` | Headless MCP server for `win-x64`, `linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64` (framework-dependent, .NET 10) |
 | `SHA256SUMS.txt` | Checksums of all of the above |
 
-The JIT Linux (gcc/clang) and macOS (clang) builds stay CI artifacts only. A missing Windows or Linux asset fails the `release` job before anything is published; a missing macOS asset fails `release-macos` and leaves the published release without the macOS files.
+The JIT Linux (gcc/clang) and macOS (clang) builds stay CI artifacts only. A missing Windows or Linux asset fails the `release` job before anything is published; a missing macOS asset is left out with a warning (`release-macos` fails only when there is none).
 
 ## Startup flags
 
@@ -412,6 +410,8 @@ A power cycle builds a new debugger, so scripts loaded earlier (and Lua-backed `
 - `iog_kit` (Illusion of Gaia): `iog.warp{scene, x, y, facing, scroll, flags, quick, ...}` (`quick = true` writes only `sceneNext`, keeps the scene's default spawn and ignores x/y; a scene other than the default without x/y uses it automatically; it also works from the title screen after about 450 frames; the result has `inputLocked` (`$065A != 0`) and `bannerShown`, waits up to `unlockWait` extra frames (default 60) for the joypad, and returns `ok: false, reason: "input_locked"` if it is still locked), `iog.setEventFlag/getEventFlag`, `iog.state()`.
 
 `list_recipes` and `run_recipe {name, args?, frames?}` run ready-made scripts from every lib folder: `warp`, `census_pc`, `exec_coverage`, `dma_census`, `tas_title_skip`, `tas_rng_scan` plus your own. In a recipe the Lua table `args` holds the arguments. `run_until` takes `includes` as a top-level argument too.
+
+**What a recipe writes.** A recipe begins with header lines: `-- description:`, `-- includes:`, `-- frames:`, `-- writes:` and `-- args:`. `writes` is `none` (it only reads), `input` (it presses buttons), `memory` (it pokes RAM, as `warp` does) or `cpu` (it changes CPU registers). `list_recipes` returns it as `writes`, with `readOnly` true for `none`; a recipe without the line counts as `memory (not stated)`. What a writing recipe reaches is a test, never evidence of what the game does by itself, and none runs during a playthrough recording: reach the place by a save state first. Of the shipped recipes, `census_pc`, `exec_coverage` and `dma_census` are read-only, `tas_title_skip` and `tas_rng_scan` write input, `warp` writes memory.
 
 ## TAS tooling
 
@@ -1862,7 +1862,7 @@ Unload a script by name (removes its callbacks). Its log and result remain reada
 
 #### `list_recipes`
 
-List the Lua kit modules and ready-made recipes shipped with the server (the lib folder), with their arguments.
+List the Lua kit modules and ready-made recipes shipped with the server (the lib folder), with their arguments and what each recipe writes (writes: none, input, memory or cpu; readOnly). A recipe that writes never runs during a mapping session.
 
 _No parameters._
 

@@ -1,12 +1,9 @@
 name: Build Mesen
 
-# The full desktop build runs only when master changes: pushes to master build everything except Intel macOS, whose
-# runners are slow and often queued. Other branches and pull requests run the quick checks in validate.yml instead.
-# Intel macOS is built on manual runs (workflow_dispatch) and for releases. Tag pushes are built by release.yml,
-# which calls this workflow (workflow_call) and publishes its artifacts.
+# The full desktop build runs for releases only: release.yml calls this workflow (workflow_call) and publishes its
+# artifacts. It can also be started by hand. Ordinary pushes, to master too, do not build it; branches other than
+# master run the quick checks in validate.yml.
 on:
-  push:
-    branches: [master]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -189,8 +186,9 @@ jobs:
     strategy:
       matrix:
         compiler: [clang_aot]
-        # Intel (macos-15-intel) only on manual runs and tag pushes; Apple Silicon always
-        platform: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '[{"os":"macos-15-intel","arch":"x64"},{"os":"macos-15","arch":"arm64"}]' || '[{"os":"macos-15","arch":"arm64"}]') }}
+        platform:
+          - { os: macos-15-intel, arch: x64 }
+          - { os: macos-15, arch: arm64 }
         include:
           - compiler: clang_aot
             make_flags: "USE_AOT=true"

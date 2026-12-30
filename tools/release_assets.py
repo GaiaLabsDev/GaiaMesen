@@ -11,7 +11,8 @@ without merge-multiple). Each wanted artifact becomes one asset with a stable na
     GaiaMesen-<version>-<platform>.zip / .AppImage    the desktop emulator (build.yml)
     GaiaMesen-MCP-<version>-<rid>.zip                 the headless MCP server (mcp.yml)
 
-plus SHA256SUMS.txt (SHA256SUMS-macos.txt for macOS). A wanted artifact that is missing fails the script; other artifacts (the JIT Linux and macOS
+plus SHA256SUMS.txt (SHA256SUMS-macos.txt for macOS). A missing Windows or Linux artifact fails the script. A missing macOS one is reported and left out, so that one job
+that got no runner does not hold back the files of the others; other artifacts (the JIT Linux and macOS
 builds) are listed and left out.
 """
 import hashlib
@@ -83,7 +84,10 @@ def main(argv):
     missing = sorted(set(wanted) - present)
     if missing:
         print("missing artifacts:", *missing, sep="\n  ", file=sys.stderr)
-        return 1
+        if not macos or len(missing) == len(wanted):
+            return 1
+        for name in missing:
+            print(f"::warning::no {wanted.pop(name)[0]}: its job did not finish; re-run failed jobs to add it")
     for name in sorted(present - set(wanted)):
         print(f"not released: {name}")
 
