@@ -2,6 +2,11 @@
 
 What users of GaiaMesen notice. The GaiaLabs site shows these texts in its news and posts them to Discord, so write for someone who does not know this repository.
 
+## Unreleased
+
+- One call to start mapping a game: `open` loads the region's original ROM and its GaiaLabs map, and refuses a rebuilt or patched ROM unless you ask for it; loading a map onto such a ROM now warns
+- `call` runs one routine of the game with the registers and memory you choose, returns what it left behind, and puts the emulator back as it was
+
 ## 0.10.2 (2026-12-30)
 
 - The list of ready-made scripts now says which only read and which press buttons or change memory, so a mapping session can keep its record clean

@@ -345,11 +345,12 @@ The core emulates every SNES expansion chip. The ones with a processor of their 
 
 **The GaiaLabs map.** gaia-kit stays the one source of the documented asm; the server reads it rather than rendering it again.
 
-- **`load_gaia_db`** imports a game of a gaia-games checkout as labels: `names/*.json` (ROM offset to name), `mnemonics.json` (RAM and register names), `notes/<region>/comments` and, with `notes: true`, the part notes. The game and region are found by the loaded ROM's SHA-1; the folder is `root`, `GAIA_GAMES_DIR`, or the working directory (the gaia docs start the server in gaia-games). After it, breakpoints, call stacks, traces and the tools above use the map's names.
+- **`load_gaia_db`** imports a game of a gaia-games checkout as labels: `names/*.json` (ROM offset to name), `mnemonics.json` (RAM and register names), `notes/<region>/comments` and, with `notes: true`, the part notes. The game and region are found by the loaded ROM's SHA-1; the folder is `root`, `GAIA_GAMES_DIR`, or the working directory (the gaia docs start the server in gaia-games). After it, breakpoints, call stacks, traces and the tools above use the map's names. The reply has `romIsOriginal` and, when the loaded ROM is not the region's original (a rebuilt or patched ROM, given with `game` and `region`), a `warning`: the names sit by ROM offset and fit such a ROM only where it keeps the original's layout.
+- **`open`** sets up a mapping session in one call (see "The game kit: open and call" below).
 - **`get_gaia_asm`** returns the routine around an address from the extract (`local/<game>/extracted/<region>`, or `GAIA_LOCAL` from `.env.local`), exactly as gaia-kit wrote it, with the file's defines. It says when the place is not in the extract (still `Binary`, or not extracted), and when the extract is older than the map (`npm run extract <game> <region>`).
 - **`get_run_facts`** compares a ROM range of the code/data log (this run, plus any `load_cdl`) with the map: the M/X each executed instruction ran with against `overrides.json` (agree, differ, not run), the places where the logged M/X differs from what the instruction before leaves (after a call or a fall-through: override candidates), and the entry points and jump targets the log saw with their names. The log ORs every run together, so an instruction that ran both 8-bit and 16-bit reads as 8-bit. These are candidates: the map is never written.
 - **`get_addressing_stats`** (65816) shows how the code that ran addresses memory, as material for structs and tables. It walks the instructions of the code/data log in a ROM range (default the whole ROM), with the M/X they ran with, and groups every memory operand by mode: `variables` (direct, absolute and long operands, with the places that read, write or read-modify-write them, the width in bytes, the routines and the RAM name), `indexed` (`,X` / `,Y` operands), `recordFields` (the indexed operands below `$100` per index register: the usual sign of a record whose address is in X or Y, so the offsets are its fields) and `pointers` (`(dp)`, `(dp),Y`, `[dp]`, `[dp],Y`, `(dp,X)`, `(sr,S),Y`), each with the fields read through it by the Y offset that an `LDY #imm`, `INY` or `DEY` just before gives. Counts are places in the code, not run-time hits. Direct page names assume D = 0; a routine that points D at a record makes its direct operands fields of that record.
-- **Tests.** `tools/tests/test_asm.py` covers all seven tools on the generated test ROM and a small fake gaia-games folder.
+- **Tests.** `tools/tests/test_asm.py` covers all seven tools, `open` and `call` on the generated test ROM and a small fake gaia-games folder.
 
 **What DMA moves (recipe `dma_census`).** `run_recipe {name: "dma_census", frames: 600}` logs every DMA while the game runs and says what it carries: BG tiles (with the bpp of that layer in the current BG mode), a BG tilemap (with `linearTilemapShare`, the share of entries that count up one by one: near 1 means a bitmap-like layout), sprite tiles, mode 7 map or tiles (by port, or both when interleaved), palette, OAM, WRAM or another register. Each transfer gives the channel, VRAM word address and size, the source as a CPU address plus a `prgOffset` or `wram` offset, and the first source bytes (`sample`). A transfer is classified with the PPU registers when it starts and again at the end of that frame (games often fill VRAM in forced blank before they point a layer at it); when several uses match the same VRAM (sprite tiles at the same place as BG tiles, say) the rest are in `alsoMatches`. Repeats are counted, not listed again, and HDMA channel setups are listed under `hdma`. Arguments: `maxEvents` (400), `sample` (16 bytes), `vramOnly`.
 
@@ -413,6 +414,11 @@ A power cycle builds a new debugger, so scripts loaded earlier (and Lua-backed `
 
 **What a recipe writes.** A recipe begins with header lines: `-- description:`, `-- includes:`, `-- frames:`, `-- writes:` and `-- args:`. `writes` is `none` (it only reads), `input` (it presses buttons), `memory` (it pokes RAM, as `warp` does) or `cpu` (it changes CPU registers). `list_recipes` returns it as `writes`, with `readOnly` true for `none`; a recipe without the line counts as `memory (not stated)`. What a writing recipe reaches is a test, never evidence of what the game does by itself, and none runs during a playthrough recording: reach the place by a save state first. Of the shipped recipes, `census_pc`, `exec_coverage` and `dma_census` are read-only, `tas_title_skip` and `tas_rng_scan` write input, `warp` writes memory.
 
+**The game kit: open and call.** Every game kit has four recipes with the same names and arguments: `open`, `facts`, `goto` and `call`. `facts` and `goto` know the game and live in the game's kit (`--mcp-lib-dir`); `open` and `call` are the same for every game, so they are tools of the server:
+
+- **`open {game?, region?, romPath?, rebuilt?, reload?, paused?, notes?, root?}`** checks or sets up a mapping session. The ROM is `romPath` when given, else the one already loaded when it is the region's original, else the original whose path gaia-games keeps in `<GAME>_<REGION>_ROM` (the environment, else `.env.local` of the gaia-games folder; for example `IOG_US_ROM`). Without `game` and `region` they are found by the SHA-1 of that ROM. A ROM whose SHA-1 is not the region's `sha1` in `games/<game>/game.json` is refused with `not_original` before anything is loaded, unless `rebuilt: true`; without `rebuilt` a loaded rebuilt ROM is replaced by the original. Then the map is loaded as `load_gaia_db` does. The reply: `ok` (the original or, with `rebuilt`, the ROM given; the map loaded; no scripts), `game`, `region`, `rom {path, sha1, originalSha1, isOriginal, action: kept|loaded, source, replaced?}`, `sha1Matches`, `map`, `scriptsLoaded` (a mapping session must run none), `mappingSession`, `serverVersion`, `frame` and `warnings`. It works before any ROM is loaded: `open {game: "iog", region: "us"}` is the first call of a session. Bringing the game to its main loop is the game kit's part (`goto`).
+- **`call {label | address | prgOffset, a?, x?, y?, m?, xflag?, carry?, dbr?, d?, mem?, read?, maxInstructions?, timeoutMs?}`** (65816) runs one routine to its return and puts the state back. It takes a save state, sets the registers given (`m` and `xflag` are 8 or 16; `a` is the full 16-bit accumulator), writes `mem` (`{"0x7E0400": 5, "$0410": [1, 2], "player_x": {"value": 300, "size": 2}}`: keys are hex CPU addresses or labels, a number is one byte; ROM is refused, since a save state does not undo ROM writes), pushes a JSL frame below the current stack with the current PC as the return address, and runs until the stack is back above that frame. So routines that end in `RTL` and in `RTS` both return (`returnKind`), and one that drops its return address is caught too. The reply has the registers at the return, the `read` items (addresses, labels or `{address|label, length}`, each with `before` and `after`), the exact `instructions` count, `cycles`, `framesCrossed` (NMI and IRQ handlers run as on the console), `given` and `leftAsItWas`: every register the caller did not set, by name and value, so a result that depends on one of them shows it. Then the save state is loaded again (`stateRestored`). After a frame step the emulator is paused inside an instruction; a save state holds the end of that instruction, so that is the state `call` starts from and puts back (`pausedMidInstruction`). In a playthrough recording a call marks the segment (`cpuState`).
+
 ## TAS tooling
 
 Tools, a Lua API and a BizHawk `.bk2` bridge for making and replaying tool-assisted speedruns (SNES). The workflow follows the [TASVideos TASing guide](https://tasvideos.org/TASingGuide): a movie of per-frame input, a greenzone of save states so any frame can be reached and re-recorded quickly, lag-frame detection, branches, searches for better input, and a determinism check before the movie is exported.
@@ -460,6 +466,8 @@ tas_export_bk2 {path: "run.bk2"}
 ## Typical workflows
 
 ```
+open {game: "iog", region: "us"}         -> ok, rom.isOriginal, map, scriptsLoaded
+call {label: "Multiply8x8Unsigned", a: 0x0C07, m: 8}   -> registers.a 0x0054, instructions, leftAsItWas
 load_rom {path}                          -> fileSha1, header
 run_recipe {name: "warp", args: {scene: 10, flags: [63]}}
 take_screenshot {label: "edward_castle", crop: {x: 0, y: 0, w: 256, h: 224}}
@@ -573,13 +581,13 @@ More detail: [MCP_TOOLS_CONTRACT.md](MCP_TOOLS_CONTRACT.md) (behaviour of each e
 ## Tool Reference
 
 <!-- MCP-API:BEGIN -->
-_124 tools, generated from the server's `tools/list` by `tools/gen_api_docs.py`. Every tool also accepts the optional `slot` argument (see Conventions)._
+_126 tools, generated from the server's `tools/list` by `tools/gen_api_docs.py`. Every tool also accepts the optional `slot` argument (see Conventions)._
 
 | Category | Tools |
 |---|---|
-| [Session, ROM and slots](#session-rom-and-slots) | [`load_rom`](#load_rom), [`get_rom_info`](#get_rom_info), [`stop`](#stop), [`reset`](#reset), [`pause`](#pause), [`resume`](#resume), [`get_timing_info`](#get_timing_info), [`revert_rom_changes`](#revert_rom_changes), [`list_slots`](#list_slots), [`switch_slot`](#switch_slot), [`compare_runs`](#compare_runs) |
+| [Session, ROM and slots](#session-rom-and-slots) | [`load_rom`](#load_rom), [`open`](#open), [`get_rom_info`](#get_rom_info), [`stop`](#stop), [`reset`](#reset), [`pause`](#pause), [`resume`](#resume), [`get_timing_info`](#get_timing_info), [`revert_rom_changes`](#revert_rom_changes), [`list_slots`](#list_slots), [`switch_slot`](#switch_slot), [`compare_runs`](#compare_runs) |
 | [Expansion chips and firmware](#expansion-chips-and-firmware) | [`get_coprocessor_info`](#get_coprocessor_info), [`list_firmware`](#list_firmware), [`install_firmware`](#install_firmware) |
-| [Execution and stepping](#execution-and-stepping) | [`advance_frame`](#advance_frame), [`step_instruction`](#step_instruction), [`step_scanline`](#step_scanline), [`step_cpu_cycles`](#step_cpu_cycles), [`rewind`](#rewind), [`run_until`](#run_until) |
+| [Execution and stepping](#execution-and-stepping) | [`advance_frame`](#advance_frame), [`step_instruction`](#step_instruction), [`step_scanline`](#step_scanline), [`step_cpu_cycles`](#step_cpu_cycles), [`rewind`](#rewind), [`run_until`](#run_until), [`call`](#call) |
 | [Memory](#memory) | [`read_memory`](#read_memory), [`write_memory`](#write_memory), [`read_word`](#read_word), [`write_word`](#write_word), [`list_memory_types`](#list_memory_types), [`dump_memory`](#dump_memory), [`snapshot_memory`](#snapshot_memory), [`diff_snapshots`](#diff_snapshots), [`list_snapshots`](#list_snapshots), [`delete_snapshot`](#delete_snapshot), [`get_prg_rom_offset`](#get_prg_rom_offset), [`get_chr_rom_offset`](#get_chr_rom_offset), [`get_access_summary`](#get_access_summary), [`reset_access_counters`](#reset_access_counters) |
 | [Labels and addresses](#labels-and-addresses) | [`load_labels`](#load_labels), [`list_labels`](#list_labels), [`resolve_address`](#resolve_address), [`resolve_addresses`](#resolve_addresses), [`get_label_address`](#get_label_address) |
 | [Debugger](#debugger) | [`get_emulator_state`](#get_emulator_state), [`set_cpu_state`](#set_cpu_state), [`set_breakpoints`](#set_breakpoints), [`clear_breakpoints`](#clear_breakpoints), [`get_breakpoint_hits`](#get_breakpoint_hits), [`get_callstack`](#get_callstack), [`get_disassembly`](#get_disassembly), [`get_execution_trace`](#get_execution_trace), [`start_trace`](#start_trace), [`stop_trace`](#stop_trace), [`trace_between`](#trace_between), [`get_profiler_data`](#get_profiler_data) |
@@ -608,6 +616,21 @@ Load a ROM file and optionally restore a save state path or slot. Returns the RO
 | `saveStateSlot` | integer |  | Optional save-state slot 1-10 |
 | `requireRomMatch` | boolean |  | Reject a save state whose sidecar names a different ROM (default true). A state without a sidecar is always loaded here. |
 | `paused` | boolean |  | Do not leave the emulator running. Without a save state the console is power-cycled and stopped before its first boot instruction (frame 0, nothing has run), so the next run_script sees the whole boot code; with a save state it stays paused at that state. Default false: emulation resumes at once. |
+
+#### `open`
+
+Set up or check a mapping session in one call: the region's original ROM, the map, no scripts. game and region default to the map whose sha1 matches the loaded ROM (or romPath). Without romPath the ROM is the one already loaded when it is the region's original, else the original from <GAME>_<REGION>_ROM (the environment, else .env.local of the gaia-games folder, as gaia-games keeps it). A ROM whose sha1 is not the region's original in games/<game>/game.json is refused (code not_original, nothing is loaded) unless rebuilt is true. Then the map is loaded as load_gaia_db does. Returns ok, game, region, rom {path, sha1, originalSha1, isOriginal, action: kept|loaded, source}, map (the load_gaia_db reply), scriptsLoaded (a mapping session must run none), mappingSession, serverVersion, frame and warnings. Works before any ROM is loaded.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `game` | string |  | Game id (folder under games/), default: matched by the ROM's sha1 |
+| `region` | string |  | Region (us, jp, ...), default: matched by the ROM's sha1 |
+| `romPath` | string |  | Load this ROM file instead of the original named in .env.local |
+| `rebuilt` | boolean |  | Accept a ROM that is not the region's original (a rebuilt or patched ROM; default false: refused) |
+| `reload` | boolean |  | Load the ROM again even when it is already loaded (a fresh power-on; default false) |
+| `paused` | boolean |  | After loading, stop before the first boot instruction, as load_rom paused (default false: the game runs) |
+| `notes` | boolean |  | Also put the part notes into the label comments, as load_gaia_db notes |
+| `root` | string |  | gaia-games folder (default: GAIA_GAMES_DIR, else the working directory or a parent of it) |
 
 #### `get_rom_info`
 
@@ -770,6 +793,28 @@ Run until a condition holds, a breakpoint hits, maxFrames pass or timeoutMs elap
 | `timeoutMs` | integer |  | Give up after this many milliseconds |
 | `turbo` | boolean |  | Run without the frame limiter |
 | `includes` | array<string> |  | Kit modules for a lua condition (same as condition.includes) |
+
+#### `call`
+
+65816: run one routine to its return with chosen registers and memory, then put the whole emulator state back (a save state taken before). Give the routine as label (names of load_gaia_db or open), address or prgOffset. A JSL frame is pushed below the current stack with the current PC as return address and the stack level is watched, so routines that end in RTS and in RTL both return. Registers not given are left as they were: the reply names each of them with its value (leftAsItWas). mem is written before the run: {"0x7E0400": 5, "$0410": [1, 2], "player_x": {"value": 300, "size": 2}} (keys: CPU address or label; a number is one byte). read lists what to read after the return: addresses, labels or {address|label, length}. Returns returned, returnKind (rts|rtl), the registers at return, the bytes read (before and after), instructions (exact count), cycles, framesCrossed (NMI/IRQ handlers run as on the console), and stateRestored. If the routine does not return within maxInstructions, returned is false and the registers are those where it stopped.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `label` | string |  | Routine label |
+| `address` | any |  | Routine CPU address: number or "BB:AAAA" string |
+| `prgOffset` | any |  | Routine ROM file offset (number, or "0x...") |
+| `a` | any |  | A (16 bits, B included; number or "0x...") |
+| `x` | any |  | X (number or "0x..."; 8 bits when xflag is 8) |
+| `y` | any |  | Y (number or "0x..."; 8 bits when xflag is 8) |
+| `m` | any |  | Accumulator width: 8 or 16 (or true = 8-bit, false = 16-bit) |
+| `xflag` | any |  | Index width: 8 or 16 (or true = 8-bit, false = 16-bit) |
+| `carry` | boolean |  | Carry flag |
+| `dbr` | any |  | Data bank register (number or "0x...") |
+| `d` | any |  | Direct page register (number or "0x...") |
+| `mem` | object |  | Memory to write before the run: {address or label: byte \| [bytes] \| {value, size}} |
+| `read` | array |  | What to read after the return: address, label or {address\|label, length} |
+| `maxInstructions` | integer |  | Give up after this many instructions (default 1000000) |
+| `timeoutMs` | integer |  | Give up after this many milliseconds (default 10000) |
 
 ### Memory
 
@@ -1119,7 +1164,7 @@ Assemble code with Mesen's assembler (65816, SA-1, SPC is not supported; also NE
 
 #### `load_gaia_db`
 
-Import a GaiaLabs game map (the gaia-games checkout) as labels: names (regions/<region>/names/*.json, ROM offset -> name), RAM and register names (mnemonics.json) and inline comments (notes/<region>/comments/*.json); with notes also the part notes. game and region default to the map whose sha1 matches the loaded ROM. root is the gaia-games folder (default: GAIA_GAMES_DIR, else the working directory or a parent of it). Labels then appear in disassemble, trace_code, call stacks, breakpoints and resolve_address, and get_gaia_asm / get_run_facts use this game. Read-only: the map is never written.
+Import a GaiaLabs game map (the gaia-games checkout) as labels: names (regions/<region>/names/*.json, ROM offset -> name), RAM and register names (mnemonics.json) and inline comments (notes/<region>/comments/*.json); with notes also the part notes. game and region default to the map whose sha1 matches the loaded ROM. root is the gaia-games folder (default: GAIA_GAMES_DIR, else the working directory or a parent of it). Labels then appear in disassemble, trace_code, call stacks, breakpoints and resolve_address, and get_gaia_asm / get_run_facts use this game. Read-only: the map is never written. The reply says whether the loaded ROM is the region's original (romIsOriginal, by the sha1 of game.json) and has a warning when it is not (a rebuilt or patched ROM): to map, use open, which loads the original.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|

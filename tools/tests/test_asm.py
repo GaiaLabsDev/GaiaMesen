@@ -323,3 +323,66 @@ def test_get_addressing_stats(test_game, gaia_root):
 
     only = test_game.call("get_addressing_stats", start=0, end=0x200, modes=["pointers"])
     assert "variables" not in only and only["pointers"]["count"] == 2
+
+
+# -- open and call (the two recipes every game kit needs) ---------------------------------------------------------------
+
+def test_open_checks_the_original_and_loads_the_map(test_game, gaia_root):
+    r = test_game.call("open", root=str(gaia_root))
+    assert (r["game"], r["region"]) == ("testgame", "us")
+    assert r["ok"] is True and r["sha1Matches"] is True and r["rebuilt"] is False
+    assert r["rom"]["action"] == "kept" and r["rom"]["isOriginal"] is True
+    assert r["map"]["loaded"] is True and r["map"]["names"] == 2
+    assert r["scriptsLoaded"] == [] and r["serverVersion"]
+    assert test_game.call("resolve_address", label="NmiHandler")["prgOffset"] == NMI_OFFSET
+
+
+def test_open_takes_the_original_from_env_local(test_game, gaia_root, test_rom):
+    (gaia_root / ".env.local").write_text(f"TESTGAME_US_ROM={test_rom}\n")
+    r = test_game.call("open", root=str(gaia_root), game="testgame", region="us", reload=True)
+    assert r["ok"] is True and r["rom"]["action"] == "loaded"
+    assert "TESTGAME_US_ROM" in r["rom"]["source"]
+
+
+def test_open_refuses_a_rom_that_is_not_the_original(test_game, gaia_root, test_rom, tmp_path):
+    data = bytearray(open(test_rom, "rb").read())
+    data[0x7000] ^= 0xFF
+    changed = tmp_path / "changed.sfc"
+    changed.write_bytes(bytes(data))
+    with pytest.raises(McpError) as e:
+        test_game.call("open", root=str(gaia_root), game="testgame", region="us", romPath=str(changed))
+    assert e.value.payload["error"]["code"] == "not_original"
+    assert test_game.call("get_rom_info")["fileSha1"] == hashlib.sha1(open(test_rom, "rb").read()).hexdigest()
+
+    r = test_game.call("open", root=str(gaia_root), game="testgame", region="us", romPath=str(changed), rebuilt=True)
+    assert r["rom"]["isOriginal"] is False and r["rebuilt"] is True and r["warnings"]
+    db = test_game.call("load_gaia_db", root=str(gaia_root), game="testgame", region="us")
+    assert db["romIsOriginal"] is False and "not the original" in db["warning"]
+
+
+def test_call_runs_a_routine_to_its_return_and_puts_the_state_back(test_game):
+    test_game.call("advance_frame", frames=3)          # past CLC/XCE: native mode
+    test_game.call("step_instruction", count=1)        # at an instruction boundary
+    test_game.call("assemble", address="7E:1400", code="REP #$20\nLDA $10\nCLC\nADC #$0005\nSTA $12\nRTL", write=True)
+    test_game.call("assemble", address="7E:1500", code="SEP #$20\nLDA #$42\nRTS", write=True)
+    before = test_game.call("get_emulator_state")["cpu"]
+    ram = test_game.call("read_memory", address=0x10, length=4, type="snesWorkRam")
+
+    r = test_game.call("call", address="7E:1400", dbr=0x7E, d=0, mem={"0x7E0010": {"value": 0x1234, "size": 2}},
+                       read=[{"address": "0x7E0012", "length": 2}])
+    assert r["returned"] is True and r["returnKind"] == "rtl"
+    assert r["instructions"] == 6
+    assert r["read"][0]["value"] == 0x1239
+    assert r["registers"]["a"] == "0x1239"
+    assert "x" in r["leftAsItWas"] and "y" in r["leftAsItWas"] and "dbr" not in r["leftAsItWas"]
+    assert r["stateRestored"] is True
+
+    r = test_game.call("call", address="7E:1500")
+    assert r["returned"] is True and r["returnKind"] == "rts" and r["instructions"] == 3
+    assert int(r["registers"]["a"], 16) & 0xFF == 0x42
+
+    r = test_game.call("call", address="7E:1400", maxInstructions=2)
+    assert r["returned"] is False and r["stopReason"] == "maxInstructions"
+
+    assert test_game.call("get_emulator_state")["cpu"] == before
+    assert test_game.call("read_memory", address=0x10, length=4, type="snesWorkRam") == ram

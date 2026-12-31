@@ -49,7 +49,9 @@ namespace Mesen.Mcp
 				"Import a GaiaLabs game map (the gaia-games checkout) as labels: names (regions/<region>/names/*.json, ROM offset -> name), RAM and register names (mnemonics.json) " +
 				"and inline comments (notes/<region>/comments/*.json); with notes also the part notes. game and region default to the map whose sha1 matches the loaded ROM. " +
 				"root is the gaia-games folder (default: GAIA_GAMES_DIR, else the working directory or a parent of it). Labels then appear in disassemble, trace_code, " +
-				"call stacks, breakpoints and resolve_address, and get_gaia_asm / get_run_facts use this game. Read-only: the map is never written.",
+				"call stacks, breakpoints and resolve_address, and get_gaia_asm / get_run_facts use this game. Read-only: the map is never written. " +
+				"The reply says whether the loaded ROM is the region's original (romIsOriginal, by the sha1 of game.json) and has a warning when it is not (a rebuilt or patched ROM): " +
+				"to map, use open, which loads the original.",
 				ObjectSchema(
 					("root", StringSchema("gaia-games folder"), false),
 					("game", StringSchema("Game id (folder under games/), default: matched by the ROM's sha1"), false),
@@ -230,7 +232,12 @@ namespace Mesen.Mcp
 			(string game, string region, JsonObject gameJson) = ResolveGaiaGame(root, GetOptionalString(args, "game"), GetOptionalString(args, "region"));
 			bool withNotes = GetOptionalBool(args, "notes") ?? false;
 			bool replace = GetOptionalBool(args, "replace") ?? true;
+			return Json(LoadGaiaDbCore(root, game, region, gameJson, withNotes, replace));
+		}
 
+		/// <summary>Imports the map of one game and region as labels (load_gaia_db, open). Warns when the loaded ROM is not the region's original.</summary>
+		private JsonObject LoadGaiaDbCore(string root, string game, string region, JsonObject gameJson, bool withNotes, bool replace)
+		{
 			CpuType cpu = GetPrimaryCpuType();
 			MemoryType prgType = cpu.GetPrgRomMemoryType();
 			MemoryType ramType = cpu.GetSystemRamType();
@@ -363,7 +370,7 @@ namespace Mesen.Mcp
 			_gaiaRegion = region;
 			_gaiaIndex = null;
 
-			return Json(new JsonObject() {
+			JsonObject result = new JsonObject() {
 				["root"] = root,
 				["game"] = game,
 				["region"] = region,
@@ -379,7 +386,16 @@ namespace Mesen.Mcp
 				["replaced"] = replace,
 				["extractDir"] = GaiaExtractDir(root, game, region, null),
 				["note"] = "Names are the map's as of its files on disk. Reload after the map changes."
-			});
+			};
+			GaiaRomCheck check = CheckGaiaRom(gameJson, region);
+			result["romSha1"] = check.LoadedSha1;
+			result["originalSha1"] = check.ExpectedSha1;
+			result["romIsOriginal"] = check.IsOriginal;
+			if(check.IsOriginal == false) {
+				result["warning"] = $"The loaded ROM (sha1 {check.LoadedSha1 ?? "unknown"}) is not the original of {game} {region} (sha1 {check.ExpectedSha1}): a rebuilt, patched or other ROM. " +
+					"The names are placed by ROM offset, so they fit it only where it keeps the original's layout. For mapping, load the original (the open tool does it).";
+			}
+			return result;
 		}
 
 		// ---------------------------------------------------------------------------------------------

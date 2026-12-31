@@ -72,7 +72,7 @@ namespace Mesen.Mcp
 
 		/// <summary>Tools that work before any ROM is loaded.</summary>
 		private static readonly HashSet<string> NoRomTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
-			"load_rom", "stop", "get_capabilities", "list_recipes", "list_firmware", "install_firmware"
+			"load_rom", "open", "stop", "get_capabilities", "list_recipes", "list_firmware", "install_firmware"
 		};
 
 		public JsonArray ListTools()
@@ -263,6 +263,7 @@ namespace Mesen.Mcp
 			AddInputTools(tools);
 			AddChipTools(tools);
 			AddAsmTools(tools);
+			AddKitTools(tools);
 			return tools;
 		}
 

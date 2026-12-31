@@ -39,7 +39,7 @@ namespace Mesen.Mcp
 		private readonly DateTime _startedUtc = DateTime.UtcNow;
 
 		private static readonly HashSet<string> MultiPhaseTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
-			"compare_runs", "self_test", "play_input_file", "play_input", "trace_between"
+			"compare_runs", "self_test", "play_input_file", "play_input", "trace_between", "call"
 		};
 
 		public McpToolResult CallTool(string name, JsonElement args)
