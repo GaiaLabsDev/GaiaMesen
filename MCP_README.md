@@ -950,7 +950,7 @@ _No parameters._
 
 #### `load_labels`
 
-Import labels from an .mlb (Mesen label file), .sym (BB:AAAA name per line) or .json file ([{name, cpu|prgOffset|offset|wram, length?, comment?}] or {labels:[...]}). Imported labels appear in disassembly, call stacks, resolve_address and get_label_address. Names that are not valid label identifiers are sanitized.
+Import labels from an .mlb (Mesen label file), .sym (BB:AAAA name per line) or .json file ([{name, cpu|prgOffset|offset|wram, length?, comment?}] or {labels:[...]}). A .json file with "format": 1 and "names" is the labels file of gaia-analysis (npm run labels in gaia-games: names and part names by ROM offset, RAM and register names, comments and, with --notes, part notes); it needs no gaia-games folder, and the reply has a warning when its sha1 is not that of the loaded ROM. Imported labels appear in disassembly, call stacks, resolve_address and get_label_address. Names that are not valid label identifiers are sanitized.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|

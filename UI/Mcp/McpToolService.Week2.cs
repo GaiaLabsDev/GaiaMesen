@@ -65,6 +65,7 @@ namespace Mesen.Mcp
 			// --- MCP-13 --------------------------------------------------------------------------
 			AddTool(tools, "load_labels",
 				"Import labels from an .mlb (Mesen label file), .sym (BB:AAAA name per line) or .json file ([{name, cpu|prgOffset|offset|wram, length?, comment?}] or {labels:[...]}). " +
+				"A .json file with \"format\": 1 and \"names\" is the labels file of gaia-analysis (npm run labels in gaia-games: names and part names by ROM offset, RAM and register names, comments and, with --notes, part notes); it needs no gaia-games folder, and the reply has a warning when its sha1 is not that of the loaded ROM. " +
 				"Imported labels appear in disassembly, call stacks, resolve_address and get_label_address. Names that are not valid label identifiers are sanitized.",
 				ObjectSchema(
 					("path", StringSchema("Label file path"), true),
@@ -1168,7 +1169,8 @@ namespace Mesen.Mcp
 			CpuType cpu = GetPrimaryCpuType();
 
 			List<CodeLabel> labels = new List<CodeLabel>();
-			int invalid = 0, unmapped = 0, renamed = 0;
+			int invalid = 0, unmapped = 0, renamed = 0, gaiaDuplicates = 0;
+			string? gaiaSha1 = null;
 			List<string> samples = new List<string>();
 
 			string Sanitize(string name)
@@ -1231,6 +1233,103 @@ namespace Mesen.Mcp
 				case "json": {
 					using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
 					JsonElement list = doc.RootElement;
+					if(list.ValueKind == JsonValueKind.Object && list.TryGetProperty("names", out JsonElement gaiaNames) && gaiaNames.ValueKind == JsonValueKind.Object) {
+						// The labels file of gaia-analysis (`npm run labels` in gaia-games): the map of a region as one file, keys decimal.
+						int fileFormat = GetOptionalInt(list, "format") ?? 0;
+						if(fileFormat != 1) {
+							throw new InvalidOperationException($"This labels file has format {fileFormat}; this server reads format 1. Update the server, or make the file with the gaia-analysis it was written for.");
+						}
+						format = "gaia";
+						gaiaSha1 = GetOptionalString(list, "sha1")?.ToLowerInvariant();
+						MemoryType prgType = cpu.GetPrgRomMemoryType(), ramType = cpu.GetSystemRamType();
+						int prgSize = DebugApi.GetMemorySize(prgType);
+						Dictionary<(MemoryType, uint), CodeLabel> byPlace = new Dictionary<(MemoryType, uint), CodeLabel>();
+						CodeLabel At(MemoryType type, uint address)
+						{
+							if(!byPlace.TryGetValue((type, address), out CodeLabel? label)) {
+								label = new CodeLabel() { Address = address, MemoryType = type, Length = 1 };
+								byPlace[(type, address)] = label;
+							}
+							return label;
+						}
+						IEnumerable<(int Key, string Text)> Entries(string property)
+						{
+							if(!list.TryGetProperty(property, out JsonElement map) || map.ValueKind != JsonValueKind.Object) {
+								yield break;
+							}
+							foreach(JsonProperty item in map.EnumerateObject()) {
+								string? text = item.Value.ValueKind == JsonValueKind.String ? item.Value.GetString() : null;
+								if(string.IsNullOrEmpty(text) || !int.TryParse(item.Name, NumberStyles.Integer, CultureInfo.InvariantCulture, out int key) || key < 0) {
+									invalid++;
+									continue;
+								}
+								yield return (key, text);
+							}
+						}
+						foreach((int offset, string name) in Entries("names")) {
+							if(offset >= prgSize) {
+								unmapped++;
+								continue;
+							}
+							CodeLabel label = At(prgType, (uint)offset);
+							if(label.Label.Length == 0) {
+								label.Label = Sanitize(name);
+							}
+						}
+						// RAM ($0000-$1FFF, $7E0000-$7FFFFF) and registers ($2000-$7FFF), as mnemonics.json has them
+						foreach((int address, string name) in Entries("ram")) {
+							CodeLabel label;
+							if(address < 0x2000) {
+								label = At(ramType, (uint)address);
+							} else if(address >= 0x7E0000 && address < 0x800000) {
+								label = At(ramType, (uint)(address - 0x7E0000));
+							} else {
+								AddressInfo abs = DebugApi.GetAbsoluteAddress(new AddressInfo() { Address = address, Type = cpu.ToMemoryType() });
+								if(abs.Address < 0 || abs.Type == MemoryType.None || abs.Type == prgType) {
+									unmapped++;
+									continue;
+								}
+								label = At(abs.Type, (uint)abs.Address);
+							}
+							if(label.Label.Length == 0) {
+								label.Label = Sanitize(name);
+							}
+						}
+						foreach((int offset, string text) in Entries("comments")) {
+							if(offset >= prgSize) {
+								unmapped++;
+								continue;
+							}
+							At(prgType, (uint)offset).Comment = text;
+						}
+						// Part notes (labels --notes): name -> note, put above the comment of that label
+						if(list.TryGetProperty("notes", out JsonElement gaiaNotes) && gaiaNotes.ValueKind == JsonValueKind.Object) {
+							Dictionary<string, CodeLabel> byName = new Dictionary<string, CodeLabel>(StringComparer.Ordinal);
+							foreach(CodeLabel label in byPlace.Values) {
+								if(label.Label.Length > 0) {
+									byName.TryAdd(label.Label, label);
+								}
+							}
+							foreach(JsonProperty item in gaiaNotes.EnumerateObject()) {
+								string? note = item.Value.ValueKind == JsonValueKind.String ? item.Value.GetString() : null;
+								if(!string.IsNullOrEmpty(note) && byName.TryGetValue(LabelManager.InvalidLabelRegex.Replace(item.Name.Trim(), "_"), out CodeLabel? label)) {
+									label.Comment = label.Comment.Length > 0 ? note + "\n" + label.Comment : note;
+								}
+							}
+						}
+						// The same name twice: the first place keeps it, as load_gaia_db does
+						HashSet<string> taken = new HashSet<string>(StringComparer.Ordinal);
+						foreach(CodeLabel label in byPlace.Values) {
+							if(label.Label.Length > 0 && !taken.Add(label.Label)) {
+								label.Label = "";
+								gaiaDuplicates++;
+							}
+							if(label.Label.Length > 0 || label.Comment.Length > 0) {
+								labels.Add(label);
+							}
+						}
+						break;
+					}
 					if(list.ValueKind == JsonValueKind.Object && list.TryGetProperty("labels", out JsonElement inner)) {
 						list = inner;
 					}
@@ -1285,15 +1384,24 @@ namespace Mesen.Mcp
 				samples.Add(label.ToString());
 			}
 
+			string? gaiaWarning = null;
+			if(format == "gaia" && gaiaSha1 != null) {
+				HashSet<string> loaded = CurrentRomSha1s();
+				if(loaded.Count > 0 && !loaded.Contains(gaiaSha1)) {
+					gaiaWarning = $"The labels file is for the ROM with sha1 {gaiaSha1}, which is not the loaded ROM: a rebuilt, patched or other ROM. The names are placed by ROM offset, so they fit it only where it keeps that layout.";
+				}
+			}
+
 			return Json(new JsonObject() {
 				["path"] = path,
 				["format"] = format,
+				["warning"] = gaiaWarning,
 				["replaced"] = replace,
 				["parsed"] = labels.Count,
 				["invalidRows"] = invalid,
 				["unmappedAddresses"] = unmapped,
 				["renamed"] = renamed,
-				["duplicateNames"] = duplicates,
+				["duplicateNames"] = duplicates + gaiaDuplicates,
 				["labelsBefore"] = before,
 				["labelsNow"] = after,
 				["sample"] = new JsonArray(samples.Select(x => (JsonNode?)x).ToArray())
